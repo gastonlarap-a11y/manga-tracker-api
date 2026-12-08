@@ -14,5 +14,3 @@
 - New technology appears in the repo (dependency, SDK, platform, infra — e.g. a cloud
   provider or a new datastore) → offer the matching plugins/skills/rules in the same
   session; ask first, never add silently.
-- After structural changes (new package, framework migration, tooling swap), re-run
-  `/setup-project audit`.

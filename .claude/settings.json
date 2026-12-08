@@ -1,7 +1,4 @@
 {
-  "enabledPlugins": {
-    "api-design@dev-plugins": true
-  },
   "permissions": {
     "allow": [
       "Bash(bun install:*)",
@@ -11,7 +8,7 @@
       "Bash(bun run typecheck:*)",
       "Bash(bun run db:generate:*)"
     ],
-    "ask": ["Bash(bun run db:migrate:*)", "Bash(git push:*)"],
+    "ask": ["Bash(bun run db:migrate:*)"],
     "deny": [
       "Read(**/.env)",
       "Read(**/.env.*)",
