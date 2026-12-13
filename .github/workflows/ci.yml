@@ -25,13 +25,13 @@ jobs:
     env:
       DATABASE_URL: "file:./dev.db"
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # The Bun the desktop app bundles and runs this backend with (its
       # sources.json). `latest` tested a version no installed copy runs.
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.4.5
 
       - name: Install dependencies
         run: bun install --frozen-lockfile

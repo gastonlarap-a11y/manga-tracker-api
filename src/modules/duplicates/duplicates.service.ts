@@ -413,8 +413,7 @@ export async function listDismissals(): Promise<Dismissal[]> {
 }
 
 export type UndismissOutcome =
-  | { kind: "undismissed"; slugA: string; slugB: string }
-  | { kind: "not-found" };
+  { kind: "undismissed"; slugA: string; slugB: string } | { kind: "not-found" };
 
 /**
  * "Volver a sugerir": the pair is a suggestion again, here and — after the

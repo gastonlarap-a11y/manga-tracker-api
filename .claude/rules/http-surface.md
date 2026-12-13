@@ -8,6 +8,7 @@ paths:
   - "src/modules/embedding/**"
   - "src/modules/**/*.routes.ts"
 ---
+
 <!-- origin: 2026-12-02 — moved verbatim from AGENTS.md (each bullet records a failure already hit)
      review-by: 2027-06-01 — re-test with the rule removed; retire if not needed -->
 
@@ -25,7 +26,7 @@ paths:
   `POST /api/events` takes an optional `readAt` for a report delivered late (the extension's
   outbox); absent is now, and one in the future is refused. Sync pushes events by id, not by
   time, so a late `readAt` still reaches the shared store.
-- **CORS is not the guard; `src/lib/local-guard.ts` is.** CORS decides what a page may *read*, and
+- **CORS is not the guard; `src/lib/local-guard.ts` is.** CORS decides what a page may _read_, and
   a simple cross-origin request is sent without asking: `POST /api/sync/restore?force=true` has
   no body, so any open page could fire it at 127.0.0.1. `hono/csrf` refuses an unsafe,
   form-typed request (no Content-Type counts as one) unless Origin is on the CORS allowlist or

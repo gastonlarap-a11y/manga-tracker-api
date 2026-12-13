@@ -121,12 +121,12 @@ módulo `events`).
 
 ### `src/config.ts` — el único lector de variables de entorno
 
-| Función/constante | Qué hace | Quién la usa |
-|---|---|---|
-| `required(name)` | Lee `Bun.env[name]` y **lanza un error si falta** — el server no arranca a medias | interna del archivo |
-| `config` | `{ databaseUrl, port, extensionIds, mongo, migrationsDir }` — `DATABASE_URL` obligatoria; el resto opcional | `src/db/client.ts` (la URL), `src/index.ts` (puerto, orígenes y migraciones), `src/modules/sync/*` (Mongo) |
-| `parsePort(raw)` | Valida `PORT`: vacío → 5150, entero 1–65535 → ese, cualquier otra cosa → error que **nombra el valor**. Antes era `Number(...)`, que convierte un typo en `NaN` y falla más tarde sin decir por qué | `src/config.ts` y `deploy/deploy.ts` (misma validación en los dos lados) |
-| `parseExtensionIds(raw)` | Parte `EXTENSION_IDS` por comas y valida cada id (32 letras a–p). Vacío → el id de la extensión cargada a mano | `src/config.ts` |
+| Función/constante        | Qué hace                                                                                                                                                                                            | Quién la usa                                                                                               |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `required(name)`         | Lee `Bun.env[name]` y **lanza un error si falta** — el server no arranca a medias                                                                                                                   | interna del archivo                                                                                        |
+| `config`                 | `{ databaseUrl, port, extensionIds, mongo, migrationsDir }` — `DATABASE_URL` obligatoria; el resto opcional                                                                                         | `src/db/client.ts` (la URL), `src/index.ts` (puerto, orígenes y migraciones), `src/modules/sync/*` (Mongo) |
+| `parsePort(raw)`         | Valida `PORT`: vacío → 5150, entero 1–65535 → ese, cualquier otra cosa → error que **nombra el valor**. Antes era `Number(...)`, que convierte un typo en `NaN` y falla más tarde sin decir por qué | `src/config.ts` y `deploy/deploy.ts` (misma validación en los dos lados)                                   |
+| `parseExtensionIds(raw)` | Parte `EXTENSION_IDS` por comas y valida cada id (32 letras a–p). Vacío → el id de la extensión cargada a mano                                                                                      | `src/config.ts`                                                                                            |
 
 Regla del repo: **ningún otro archivo lee variables de entorno**. Todo recibe valores desde
 aquí. Eso hace trivial saber qué configuración existe y de dónde sale. Se evalúa al importar
@@ -189,9 +189,9 @@ estado). Los módulos las usan; `lib` no importa nada de los módulos.
 
 ### `src/lib/normalize.ts` — la limpieza de nombres (el corazón de la deduplicación)
 
-| Función | Firma | Quién la usa |
-|---|---|---|
-| `normalizeSlug` | `(name: string) => string` | `events.service.ts` |
+| Función              | Firma                              | Quién la usa        |
+| -------------------- | ---------------------------------- | ------------------- |
+| `normalizeSlug`      | `(name: string) => string`         | `events.service.ts` |
 | `parseChapterNumber` | `(text: string) => number \| null` | `events.service.ts` |
 
 **`normalizeSlug`** convierte el nombre tal como aparece en la web en una clave estándar
@@ -209,10 +209,10 @@ extensión.
 
 ### `src/lib/similarity.ts` — distancia entre nombres
 
-| Función | Firma | Quién la usa |
-|---|---|---|
-| `levenshteinDistance` | `(a: string, b: string) => number` | `levenshteinSimilarity` (y tests) |
-| `levenshteinSimilarity` | `(a: string, b: string) => number` (0 a 1) | `duplicates.service.ts` |
+| Función                 | Firma                                      | Quién la usa                      |
+| ----------------------- | ------------------------------------------ | --------------------------------- |
+| `levenshteinDistance`   | `(a: string, b: string) => number`         | `levenshteinSimilarity` (y tests) |
+| `levenshteinSimilarity` | `(a: string, b: string) => number` (0 a 1) | `duplicates.service.ts`           |
 
 La distancia Levenshtein es "cuántas ediciones de un carácter (insertar/borrar/sustituir)
 separan dos strings": `kitten → sitting` = 3. La implementación usa la programación dinámica
@@ -227,10 +227,10 @@ de slugs es sub-milisegundo y una librería solo agregaría superficie de ataque
 
 ### `src/lib/http.ts` — el contrato de errores
 
-| Export | Qué es | Quién lo usa |
-|---|---|---|
+| Export        | Qué es                                                               | Quién lo usa                                        |
+| ------------- | -------------------------------------------------------------------- | --------------------------------------------------- |
 | `errorSchema` | schema Zod `{ error: string }`, registrado como `"Error"` en OpenAPI | los cuatro módulos (respuestas 400/404) y los tests |
-| `defaultHook` | interceptor de validaciones fallidas | los cuatro `new OpenAPIHono({ defaultHook })` |
+| `defaultHook` | interceptor de validaciones fallidas                                 | los cuatro `new OpenAPIHono({ defaultHook })`       |
 
 Cuando un request no pasa la validación Zod de una ruta, `@hono/zod-openapi` invoca este
 hook en lugar del handler. El hook concatena los problemas
@@ -241,16 +241,16 @@ el mismo shape que el `onError` global. Un cliente de esta API solo necesita ent
 
 ### `src/lib/schemas.ts` — los DTOs compartidos
 
-| Export | Qué es | Quién lo usa |
-|---|---|---|
-| `mangaStatusSchema` / `MangaStatus` | enum Zod `"reading" \| "on_hold" \| "completed" \| "dropped"` | `mangaSchema` y el PUT de `library` |
-| `NOT_READING` | todos los estados salvo `reading`: filtrar "leyendo" es "ninguno de estos", así un estado que esta versión no conoce aparece donde se lo muestra y se lo cuenta | `whereFor` de `library` |
-| `mangaSchema` / `MangaDto` | schema Zod del Manga como lo devuelve la API (fechas ISO, `tags` ya como array, `status` como enum) | `events`, `library`, `duplicates` |
-| `readingEventSchema` / `ReadingEventDto` | ídem para ReadingEvent | `events`, `library` |
-| `toMangaDto(manga)` | entidad de Prisma (`Date`, `tags` como string JSON) → DTO (ISO, array real) | handlers de esos módulos |
-| `toEventDto(event)` | ídem para eventos | ídem |
-| `tagsFromJson(raw)` | parsea el string JSON de `tags`; corrupto o no-array degrada a `[]` en vez de romper el listado | `toMangaDto` y el handler de `/api/library` |
-| `statusFromDb(raw)` | valida el `status` guardado; un valor inesperado lee como `"reading"` — lo **lee** así, no lo reescribe: el sync guarda tal cual el estado que escribió una versión más nueva | ídem |
+| Export                                   | Qué es                                                                                                                                                                        | Quién lo usa                                |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `mangaStatusSchema` / `MangaStatus`      | enum Zod `"reading" \| "on_hold" \| "completed" \| "dropped"`                                                                                                                 | `mangaSchema` y el PUT de `library`         |
+| `NOT_READING`                            | todos los estados salvo `reading`: filtrar "leyendo" es "ninguno de estos", así un estado que esta versión no conoce aparece donde se lo muestra y se lo cuenta               | `whereFor` de `library`                     |
+| `mangaSchema` / `MangaDto`               | schema Zod del Manga como lo devuelve la API (fechas ISO, `tags` ya como array, `status` como enum)                                                                           | `events`, `library`, `duplicates`           |
+| `readingEventSchema` / `ReadingEventDto` | ídem para ReadingEvent                                                                                                                                                        | `events`, `library`                         |
+| `toMangaDto(manga)`                      | entidad de Prisma (`Date`, `tags` como string JSON) → DTO (ISO, array real)                                                                                                   | handlers de esos módulos                    |
+| `toEventDto(event)`                      | ídem para eventos                                                                                                                                                             | ídem                                        |
+| `tagsFromJson(raw)`                      | parsea el string JSON de `tags`; corrupto o no-array degrada a `[]` en vez de romper el listado                                                                               | `toMangaDto` y el handler de `/api/library` |
+| `statusFromDb(raw)`                      | valida el `status` guardado; un valor inesperado lee como `"reading"` — lo **lee** así, no lo reescribe: el sync guarda tal cual el estado que escribió una versión más nueva | ídem                                        |
 
 ¿Por qué existe este archivo? Dos módulos distintos devuelven Mangas y eventos. Si cada uno
 declarara su propio schema, o se registraría dos veces el componente `"Manga"` en OpenAPI, o
@@ -288,19 +288,19 @@ sancionada: importar `events/events.bus.ts` para publicar "la biblioteca cambió
 
 **Rutas:**
 
-| Ruta | Qué hace |
-|---|---|
-| `POST /api/events` | registra una lectura → `201` (evento nuevo) · `200` (capítulo ya registrado: devuelve el existente) · `400` |
-| `GET /api/events/stream` | stream **SSE** permanente: emite `library-changed` cada vez que la proyección cambia |
+| Ruta                     | Qué hace                                                                                                    |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `POST /api/events`       | registra una lectura → `201` (evento nuevo) · `200` (capítulo ya registrado: devuelve el existente) · `400` |
+| `GET /api/events/stream` | stream **SSE** permanente: emite `library-changed` cada vez que la proyección cambia                        |
 
 Body del POST, validado:
 
-| Campo | Regla |
-|---|---|
-| `mangaName` | string, sin espacios alrededor, no vacío |
-| `chapterLabel` | ídem |
-| `sourceUrl` | URL válida (garantiza que `new URL()` en el service nunca explote) |
-| `coverUrl` | URL válida, **opcional** — el `og:image` que la extensión encontró en la página |
+| Campo          | Regla                                                                           |
+| -------------- | ------------------------------------------------------------------------------- |
+| `mangaName`    | string, sin espacios alrededor, no vacío                                        |
+| `chapterLabel` | ídem                                                                            |
+| `sourceUrl`    | URL válida (garantiza que `new URL()` en el service nunca explote)              |
+| `coverUrl`     | URL válida, **opcional** — el `og:image` que la extensión encontró en la página |
 
 **Service** — `recordReadingEvent(input)` devuelve `{ manga, event, created }`:
 
@@ -348,17 +348,17 @@ feed moría entre latidos y el dashboard se perdía los updates).
 
 **Rutas:**
 
-| Ruta | Qué hace |
-|---|---|
-| `GET /api/library` | un array de entradas proyectadas (ver abajo); filtros opcionales `?domain=` y `?since=<fecha ISO>` |
-| `GET /api/library/page` | una página de cards: `sort=recent\|oldest\|title\|chapters`, `limit`, `cursor`, `status`, `q`, `domain`, `since`, `before` (leídas al menos una vez, la última antes de esa fecha — las olvidadas) y `tags` |
-| `GET /api/library/summary` | los totales de los tiles y las pestañas; con `?staleBefore=<fecha ISO>` también `stale`, cuántas en `reading` no leés desde entonces (el mismo filtro que la página de Seguimiento) |
-| `GET /api/library/export?format=json\|csv` | la biblioteca como archivo para guardar, en streaming: JSON con cada serie, sus alias y todas sus lecturas, o CSV con una fila por serie |
-| `GET /api/mangas/{id}/history` | `{ manga, events }` con todos los eventos del más nuevo al más viejo · `404` si no existe |
-| `PUT /api/mangas/{id}` | correcciones manuales; body `{ canonicalName?, status?, tags?, coverUrl? }`, al menos un campo — cambiar `coverUrl` (o limpiarlo con `null`) además descarta los bytes guardados de la portada vieja · `400`/`404` |
-| `PUT /api/mangas/{id}/cover-image` | sube los **bytes** de la portada (body binario `image/*`, tope de 5 MB vía middleware `bodyLimit`) — los captura la extensión dentro del navegador real, el único cliente que los CDNs con muro de Cloudflare aceptan · `400`/`404`/`413` |
-| `GET /api/mangas/{id}/cover` | la imagen de portada: los bytes guardados primero; si no hay, la **proxea** el servidor saltando el anti-hotlink (ver abajo) · `404` |
-| `DELETE /api/mangas/{id}` | borra el manga y TODA su historia (cascade) · `204`/`404` |
+| Ruta                                       | Qué hace                                                                                                                                                                                                                                  |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/library`                         | un array de entradas proyectadas (ver abajo); filtros opcionales `?domain=` y `?since=<fecha ISO>`                                                                                                                                        |
+| `GET /api/library/page`                    | una página de cards: `sort=recent\|oldest\|title\|chapters`, `limit`, `cursor`, `status`, `q`, `domain`, `since`, `before` (leídas al menos una vez, la última antes de esa fecha — las olvidadas) y `tags`                               |
+| `GET /api/library/summary`                 | los totales de los tiles y las pestañas; con `?staleBefore=<fecha ISO>` también `stale`, cuántas en `reading` no leés desde entonces (el mismo filtro que la página de Seguimiento)                                                       |
+| `GET /api/library/export?format=json\|csv` | la biblioteca como archivo para guardar, en streaming: JSON con cada serie, sus alias y todas sus lecturas, o CSV con una fila por serie                                                                                                  |
+| `GET /api/mangas/{id}/history`             | `{ manga, events }` con todos los eventos del más nuevo al más viejo · `404` si no existe                                                                                                                                                 |
+| `PUT /api/mangas/{id}`                     | correcciones manuales; body `{ canonicalName?, status?, tags?, coverUrl? }`, al menos un campo — cambiar `coverUrl` (o limpiarlo con `null`) además descarta los bytes guardados de la portada vieja · `400`/`404`                        |
+| `PUT /api/mangas/{id}/cover-image`         | sube los **bytes** de la portada (body binario `image/*`, tope de 5 MB vía middleware `bodyLimit`) — los captura la extensión dentro del navegador real, el único cliente que los CDNs con muro de Cloudflare aceptan · `400`/`404`/`413` |
+| `GET /api/mangas/{id}/cover`               | la imagen de portada: los bytes guardados primero; si no hay, la **proxea** el servidor saltando el anti-hotlink (ver abajo) · `404`                                                                                                      |
+| `DELETE /api/mangas/{id}`                  | borra el manga y TODA su historia (cascade) · `204`/`404`                                                                                                                                                                                 |
 
 **Service:**
 
@@ -407,7 +407,7 @@ feed moría entre latidos y el dashboard se perdía los updates).
   sitio, así que el dashboard vería 403 eternos. El servidor local sí puede: intenta la
   descarga con el `Referer` de **cada sitio donde se leyó el manga** (del más reciente al
   más viejo, hasta 4 — tras una migración de sitio la portada suele pertenecer al CDN del
-  sitio *anterior*, que solo acepta su propio referer) y un User-Agent de navegador; si
+  sitio _anterior_, que solo acepta su propio referer) y un User-Agent de navegador; si
   todos fallan, **reintenta sin referer** (hay CDNs que bloquean referers ajenos pero
   aceptan ninguno). Valida que la respuesta sea `image/*` (nunca reenvía una página de
   error como si fuera imagen), con timeout de 10 s por intento. **El primer fetch que
@@ -482,17 +482,17 @@ sin puertos.
 
 ### Qué cubre cada archivo
 
-| Archivo | Tests | Lo más importante que prueba |
-|---|---|---|
-| `health.test.ts` | 1 | el ping responde `{status:"ok"}` |
-| `normalize.test.ts` | 6 | acentos, sufijos apilados ("One Piece Manga" = "One Piece"), entradas raras |
-| `similarity.test.ts` | 8 | distancias conocidas (kitten→sitting=3), simetría, umbral 0.85 |
-| `schemas.test.ts` | 8 | mappers Date→ISO, `chapterNumber` null intacto, tags corruptos → `[]`, status desconocido → `"reading"` |
-| `events.test.ts` | 13 | dedup por slug, **anti-retroceso** (10,11,12 y luego 1 → 4 inserts), **dedup estricto** ("Cap. 49" = "Chapter 49" → 200; labels sin número, por texto exacto), first cover wins, 400s |
-| `events.bus.test.ts` | 2 | publicar notifica a todos los suscriptos; desuscribirse deja de notificar |
-| `library.test.ts` | 28 | **la regla de oro como test**: reached=12 con lastActivity=Cap. 1; orden por actividad; `lastSourceUrl`; filtros; PUT parcial (nombre/status/tags/portada) sin tocar el slug; portadas: upload de bytes (content-type, tope 5 MB, versión que sube), bytes guardados servidos sin tocar la red, el proxy recorre el referer de cada sitio leído y reintenta sin referer, persiste los bytes al primer éxito, cambiar `coverUrl` los descarta; DELETE arrastra toda la historia |
-| `adapters.test.ts` | 5 | round-trip, replace total en recalibración, case-insensitive, 404/400 |
-| `duplicates.test.ts` | 3 | exactamente el par esperado con sim ≈ 0.93, listas vacías |
+| Archivo              | Tests | Lo más importante que prueba                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| -------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `health.test.ts`     | 1     | el ping responde `{status:"ok"}`                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `normalize.test.ts`  | 6     | acentos, sufijos apilados ("One Piece Manga" = "One Piece"), entradas raras                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `similarity.test.ts` | 8     | distancias conocidas (kitten→sitting=3), simetría, umbral 0.85                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `schemas.test.ts`    | 8     | mappers Date→ISO, `chapterNumber` null intacto, tags corruptos → `[]`, status desconocido → `"reading"`                                                                                                                                                                                                                                                                                                                                                                        |
+| `events.test.ts`     | 13    | dedup por slug, **anti-retroceso** (10,11,12 y luego 1 → 4 inserts), **dedup estricto** ("Cap. 49" = "Chapter 49" → 200; labels sin número, por texto exacto), first cover wins, 400s                                                                                                                                                                                                                                                                                          |
+| `events.bus.test.ts` | 2     | publicar notifica a todos los suscriptos; desuscribirse deja de notificar                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `library.test.ts`    | 28    | **la regla de oro como test**: reached=12 con lastActivity=Cap. 1; orden por actividad; `lastSourceUrl`; filtros; PUT parcial (nombre/status/tags/portada) sin tocar el slug; portadas: upload de bytes (content-type, tope 5 MB, versión que sube), bytes guardados servidos sin tocar la red, el proxy recorre el referer de cada sitio leído y reintenta sin referer, persiste los bytes al primer éxito, cambiar `coverUrl` los descarta; DELETE arrastra toda la historia |
+| `adapters.test.ts`   | 5     | round-trip, replace total en recalibración, case-insensitive, 404/400                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `duplicates.test.ts` | 3     | exactamente el par esperado con sim ≈ 0.93, listas vacías                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 ---
 
@@ -537,15 +537,15 @@ systemd en Linux). Un **LaunchAgent** es una receta en XML (un `.plist`) que le 
 este programa corriendo para este usuario". La nuestra vive en
 `~/Library/LaunchAgents/com.mangatracker.plist` y dice:
 
-| Clave | Valor | Qué significa |
-|---|---|---|
-| `Label` | `com.mangatracker` | el nombre del servicio para launchctl |
-| `ProgramArguments` | `.../mise/installs/bun/latest/bin/bun run src/index.ts` | qué ejecutar (la ruta **absoluta** de bun — launchd no tiene tu PATH; en esta Mac bun lo administra mise, no Homebrew) |
-| `WorkingDirectory` | este repo | desde dónde ejecutarlo (por eso `src/index.ts` resuelve) |
-| `EnvironmentVariables` | `DATABASE_URL` (base de producción) y `PORT=5150` | producción usa SU base, sin tocar tu `.env` de desarrollo |
-| `RunAtLoad` | true | arranca solo al iniciar sesión en la Mac |
-| `KeepAlive` | true | si el proceso muere, launchd lo **resucita** en 1–2 segundos |
-| `StandardOut/ErrorPath` | `~/Library/Logs/MangaTracker/{out,err}.log` | dónde caen los logs |
+| Clave                   | Valor                                                   | Qué significa                                                                                                          |
+| ----------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `Label`                 | `com.mangatracker`                                      | el nombre del servicio para launchctl                                                                                  |
+| `ProgramArguments`      | `.../mise/installs/bun/latest/bin/bun run src/index.ts` | qué ejecutar (la ruta **absoluta** de bun — launchd no tiene tu PATH; en esta Mac bun lo administra mise, no Homebrew) |
+| `WorkingDirectory`      | este repo                                               | desde dónde ejecutarlo (por eso `src/index.ts` resuelve)                                                               |
+| `EnvironmentVariables`  | `DATABASE_URL` (base de producción) y `PORT=5150`       | producción usa SU base, sin tocar tu `.env` de desarrollo                                                              |
+| `RunAtLoad`             | true                                                    | arranca solo al iniciar sesión en la Mac                                                                               |
+| `KeepAlive`             | true                                                    | si el proceso muere, launchd lo **resucita** en 1–2 segundos                                                           |
+| `StandardOut/ErrorPath` | `~/Library/Logs/MangaTracker/{out,err}.log`             | dónde caen los logs                                                                                                    |
 
 El ciclo de vida completo: encendés la Mac → iniciás sesión → launchd lee el plist y lanza
 bun → la API queda escuchando en 5150. Si crashea, vuelve sola (está validado: matamos el
@@ -589,11 +589,11 @@ Antes esto eran cuatro pasos a mano y era fácil saltarse uno. Ahora
    falso negativo.
 6. **Estado del sync**, informativo: te dice si la réplica quedó habilitada.
 
-| Flag | Para qué |
-|---|---|
-| `--dry-run` | Muestra cada paso sin tocar nada |
-| `--with-env` | Antes de todo, refresca el plist desde Key Vault |
-| `--skip-checks` | Saltea lint, typecheck y tests |
+| Flag            | Para qué                                         |
+| --------------- | ------------------------------------------------ |
+| `--dry-run`     | Muestra cada paso sin tocar nada                 |
+| `--with-env`    | Antes de todo, refresca el plist desde Key Vault |
+| `--skip-checks` | Saltea lint, typecheck y tests                   |
 
 **Por qué la recarga es completa y no `kickstart -k`.** `kickstart` reinicia el proceso
 contra la configuración que launchd ya tiene en memoria: si cambiaste una variable en
@@ -652,18 +652,18 @@ caro**:
 Lo que encuentra en el nivel 3 lo cachea en el 2, así la próxima vez funciona sin red.
 
 **Por qué Key Vault y no un archivo en Azure Storage.** Para leer un blob necesitás la
-access key de la storage account: otro secreto que tenés que tener guardado *antes* de
+access key de la storage account: otro secreto que tenés que tener guardado _antes_ de
 poder leer tus secretos. El huevo y la gallina. Con Key Vault la raíz de confianza es tu
 cuenta de Azure: `az login` y listo, no hay nada que guardar en disco.
 
 **Qué sube y qué no.** `deploy/lib/env.ts` clasifica cada variable, y solo una viaja:
 
-| Variable | Tipo | Por qué |
-|---|---|---|
-| `MONGODB_URL` | `secret` | Es el único secreto compartido → va al vault |
+| Variable       | Tipo      | Por qué                                                                 |
+| -------------- | --------- | ----------------------------------------------------------------------- |
+| `MONGODB_URL`  | `secret`  | Es el único secreto compartido → va al vault                            |
 | `DATABASE_URL` | `machine` | Es una ruta absoluta: subirla sería subir basura, en otra Mac no aplica |
-| `MONGODB_DB` | `profile` | Se deriva: `mangatracker` en prod, `mangatracker_dev` en dev |
-| `PORT` | `profile` | Constante |
+| `MONGODB_DB`   | `profile` | Se deriva: `mangatracker` en prod, `mangatracker_dev` en dev            |
+| `PORT`         | `profile` | Constante                                                               |
 
 Agregar una variable mañana es **una entrada más en esa lista**, no editar cuatro scripts.
 
@@ -735,7 +735,7 @@ cuestan una tarde:
 `$`** en el valor, y lo hace con comillas dobles, con comillas simples y sin comillas.
 Una contraseña con `$` se convertiría en otra cosa **sin ningún error**. Además un `#` sin
 comillas corta el valor ahí mismo. Por eso `env:pull` escribe todo entre comillas dobles
-con el `$` escapado como `\$`. Y como Bun *no* desescapa `\"` ni `\\` (los deja con la
+con el `$` escapado como `\$`. Y como Bun _no_ desescapa `\"` ni `\\` (los deja con la
 barra pegada), un valor con comillas o barras **no es representable**: el script se niega
 a escribirlo en vez de corromper la credencial en silencio.
 
@@ -744,15 +744,15 @@ orden y **cualquier variable tuya que el manifiesto no conozca** sobreviven al p
 
 ## 9. Dónde viven tus datos (y qué pasa si borrás el repo)
 
-| Qué | Dónde | ¿Sobrevive si borrás el repo? |
-|---|---|---|
-| **Tu biblioteca real** (producción) | `~/Library/Application Support/MangaTracker/mangatracker.db` | ✅ **Sí** — está fuera del repo a propósito |
-| Logs del servicio | `~/Library/Logs/MangaTracker/` | ✅ Sí |
-| La receta del LaunchAgent | `~/Library/LaunchAgents/com.mangatracker.plist` | ✅ Sí (pero ver abajo) |
-| Base de desarrollo (`dev.db`) | raíz del repo (gitignoreada) | ❌ Se pierde — son datos de prueba, da igual |
-| Build del dashboard (`public/`) | raíz del repo (gitignoreado) | ❌ Se regenera con `bun run deploy` en `manga-tracker-dashboard` |
-| `.env` | raíz del repo (gitignoreado) | ❌ Se pierde — se recrea en 5 segundos |
-| El código | el repo + GitHub | ✅ En GitHub |
+| Qué                                 | Dónde                                                        | ¿Sobrevive si borrás el repo?                                    |
+| ----------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------- |
+| **Tu biblioteca real** (producción) | `~/Library/Application Support/MangaTracker/mangatracker.db` | ✅ **Sí** — está fuera del repo a propósito                      |
+| Logs del servicio                   | `~/Library/Logs/MangaTracker/`                               | ✅ Sí                                                            |
+| La receta del LaunchAgent           | `~/Library/LaunchAgents/com.mangatracker.plist`              | ✅ Sí (pero ver abajo)                                           |
+| Base de desarrollo (`dev.db`)       | raíz del repo (gitignoreada)                                 | ❌ Se pierde — son datos de prueba, da igual                     |
+| Build del dashboard (`public/`)     | raíz del repo (gitignoreado)                                 | ❌ Se regenera con `bun run deploy` en `manga-tracker-dashboard` |
+| `.env`                              | raíz del repo (gitignoreado)                                 | ❌ Se pierde — se recrea en 5 segundos                           |
+| El código                           | el repo + GitHub                                             | ✅ En GitHub                                                     |
 
 O sea: **borrar el repo no borra tu biblioteca**. La base de producción es un archivo SQLite
 normal fuera del repo. Lo que sí pasa es que el backend **deja de poder arrancar**: el plist
@@ -786,7 +786,7 @@ plist, `launchctl bootstrap`, y llevarte el `.db` — ver la portabilidad abajo.
 La primera es la de siempre: Time Machine ya cubre `~/Library/Application Support/`, así que
 tu biblioteca se respalda sola, y migrar a otra Mac es literalmente copiar `mangatracker.db`
 a la misma carpeta. La base es un único archivo — por eso las portadas se guardan como bytes
-*dentro* de la base y no como archivos sueltos.
+_dentro_ de la base y no como archivos sueltos.
 
 La segunda es la **sincronización con Azure DocumentDB**, que cubre dos cosas que Time Machine
 no puede: perder la Mac entera entre snapshots, y usar dos computadores. Se activa poniendo

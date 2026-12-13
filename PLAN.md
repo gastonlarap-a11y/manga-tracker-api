@@ -33,17 +33,17 @@ Herramienta local en macOS y Windows que trackea automáticamente qué manga/man
 
 ## Stack (versiones pineadas a julio 2026)
 
-| Componente | Versión | Uso |
-|---|---|---|
-| Bun | 1.3.14 | Runtime + package manager |
-| Hono | 4.x | HTTP framework |
-| Prisma | 7.x | ORM |
-| @prisma/adapter-libsql | latest | Único adapter oficial soportado en Bun |
-| SQLite | 3.46+ | DB (archivo local) |
-| React | 19 | Extension popup + dashboard |
-| Vite | 8 | Bundler (con Rolldown) |
-| WXT | 0.20.x | Framework para la extensión (CLI con soporte Bun, manifest generado, HMR) |
-| Manifest V3 | — | Único soportado por Chrome desde ago 2026 |
+| Componente             | Versión | Uso                                                                       |
+| ---------------------- | ------- | ------------------------------------------------------------------------- |
+| Bun                    | 1.3.14  | Runtime + package manager                                                 |
+| Hono                   | 4.x     | HTTP framework                                                            |
+| Prisma                 | 7.x     | ORM                                                                       |
+| @prisma/adapter-libsql | latest  | Único adapter oficial soportado en Bun                                    |
+| SQLite                 | 3.46+   | DB (archivo local)                                                        |
+| React                  | 19      | Extension popup + dashboard                                               |
+| Vite                   | 8       | Bundler (con Rolldown)                                                    |
+| WXT                    | 0.20.x  | Framework para la extensión (CLI con soporte Bun, manifest generado, HMR) |
+| Manifest V3            | —       | Único soportado por Chrome desde ago 2026                                 |
 
 ## Arquitectura
 
@@ -125,18 +125,21 @@ model SiteAdapter {
 ## Flujo de datos
 
 **Lectura típica** (todo automático, <100ms):
+
 1. Content script chequea si el dominio tiene adapter guardado (`GET /api/adapters/:domain`).
 2. Extrae `mangaName + chapterLabel` con el adapter o con heurística default.
 3. Service worker envía `POST /api/events`.
 4. Backend normaliza el nombre, deduplica el `Manga`, inserta el `ReadingEvent`.
 
 **Primera visita a un sitio** (5-10 seg de intervención una sola vez):
+
 1. Extensión pide permiso para el dominio vía `chrome.permissions.request()`.
 2. Intenta heurística; si confianza < 0.7, muestra overlay de calibración.
 3. Dos clicks (título + capítulo) → guarda `SiteAdapter`.
 4. Próximas visitas: automáticas.
 
 **Cambio de servidor** (sin acción manual):
+
 - `Manga` y `ReadingEvent` sobreviven porque no dependen del dominio.
 - Nuevo dominio → onboarding automático → `mangaName` normalizado matchea `Manga` existente → nuevo evento se vincula al mismo `Manga`.
 
@@ -151,6 +154,7 @@ Estado inicial (YA hecho en el repo): dependencias instaladas (`hono`, `@hono/zo
 `OpenAPIHono`, `/openapi.json` + `/docs`, y el slice `health` que responde `{ status: "ok" }`.
 
 Estado en `src/index.ts` (toda ruta se define con `createRoute` + Zod, NO `Hono` plano):
+
 - **Bind a `127.0.0.1`** — hecho (`hostname: "127.0.0.1"` en el `export default`).
 - Puerto fijo `5150` — hecho (default en `src/config.ts`).
 - `hono/cors` — allowlist con `http://127.0.0.1:5150`, `http://localhost:5150` y
@@ -170,11 +174,13 @@ Docs: https://hono.dev/docs/getting-started/bun · https://hono.dev/docs/middlew
 1. Escribir `prisma/schema.prisma` con los tres modelos (ver sección "Modelo de datos").
 2. Configurar `.env` con `DATABASE_URL="file:./data/mangatracker.db"`.
 3. Migración inicial:
+
    ```bash
    mkdir -p data
    bunx prisma migrate dev --name init
    ```
 4. `src/db/client.ts` (YA existe; lee la URL vía `src/config.ts`, único lector de env):
+
    ```typescript
    import { PrismaLibSql } from "@prisma/adapter-libsql";
    import { config } from "../config";
@@ -183,6 +189,7 @@ Docs: https://hono.dev/docs/getting-started/bun · https://hono.dev/docs/middlew
    const adapter = new PrismaLibSql({ url: config.databaseUrl });
    export const prisma = new PrismaClient({ adapter });
    ```
+
    > Verificado (jul 2026): el nombre exportado por `@prisma/adapter-libsql` es `PrismaLibSql`
    > — el repo ya lo importa así y `bun run typecheck` pasa.
 5. Endpoints, agrupados en **vertical slices** (`src/modules/<feature>/` con
@@ -226,6 +233,7 @@ Docs: https://www.prisma.io/docs/orm/overview/databases/sqlite · https://www.pr
 
 1. Preparar la base de datos de producción en la carpeta estándar de macOS (user-writable, a
    diferencia de `/Applications`):
+
    ```bash
    mkdir -p ~/Library/Application\ Support/MangaTracker ~/Library/Logs/MangaTracker
    DATABASE_URL="file:$HOME/Library/Application Support/MangaTracker/mangatracker.db" \
@@ -236,6 +244,7 @@ Docs: https://www.prisma.io/docs/orm/overview/databases/sqlite · https://www.pr
    propio LaunchAgent (paso 3), así producción usa su base sin tocar el `.env` de desarrollo.
 
 3. Crear `~/Library/LaunchAgents/com.mangatracker.plist`:
+
    ```xml
    <?xml version="1.0" encoding="UTF-8"?>
    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
@@ -264,16 +273,19 @@ Docs: https://www.prisma.io/docs/orm/overview/databases/sqlite · https://www.pr
    ```
 
 4. Cargar (forma moderna; `launchctl load` sigue funcionando como alternativa):
+
    ```bash
    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.mangatracker.plist
    ```
 
 **Verificación:**
+
 - `curl http://localhost:5150/health` responde.
 - Matar el proceso a mano (`pkill -f 'bun run src/index.ts'`) → launchd lo reinicia solo en 1-2 seg.
 - Reiniciar la Mac → sin abrir nada, `curl` responde.
 
 **Workflow de desarrollo posterior:** durante iteración activa, sacar el LaunchAgent temporalmente para no colisionar con el puerto:
+
 ```bash
 launchctl bootout gui/$(id -u)/com.mangatracker    # libera el 5150
 bun run dev                                         # dev con hot-reload (usa .env / dev.db)
@@ -282,6 +294,7 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.mangatracker.plist  
 ```
 
 **Al publicar cambios del backend** (no hay paso de compilación):
+
 ```bash
 # Si hubo migración nueva, aplicarla a la DB de producción primero:
 DATABASE_URL="file:$HOME/Library/Application Support/MangaTracker/mangatracker.db" \
@@ -318,6 +331,7 @@ Docs: https://www.launchd.info/ · https://bun.sh/docs/runtime/http/server
 
 1. Preparar la carpeta de datos y la base de producción (equivalente a
    `~/Library/Application Support/MangaTracker`):
+
    ```powershell
    New-Item -ItemType Directory -Force -Path "$env:LOCALAPPDATA\MangaTracker\logs" | Out-Null
    $env:DATABASE_URL = "file:$($env:LOCALAPPDATA -replace '\\','/')/MangaTracker/mangatracker.db"
@@ -330,6 +344,7 @@ Docs: https://www.launchd.info/ · https://bun.sh/docs/runtime/http/server
    corte silencioso que un backend que corre indefinidamente no puede tener. El redirect de
    stdout/stderr va envuelto en `cmd.exe /c "..."` porque `Actions/Exec` no interpreta `>>` por sí
    solo:
+
    ```xml
    <?xml version="1.0" encoding="UTF-16"?>
    <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -380,10 +395,12 @@ Docs: https://www.launchd.info/ · https://bun.sh/docs/runtime/http/server
 
 3. Registrar la tarea (sobrescribe si ya existe) **desde una terminal elevada** — S4U lo exige — y
    devolverle a tu cuenta el permiso de ejecutarla, que ese `/Create` elevado le quita:
+
    ```powershell
    schtasks /Create /XML MangaTracker-task.xml /TN MangaTracker /F
    icacls "$env:SystemRoot\System32\Tasks\MangaTracker" /grant "$env:USERNAME:(RX)"
    ```
+
    Sin el `icacls`, la tarea queda propiedad de Administradores con vos en solo lectura, y
    `bun run deploy` (que hace `/End` + `/Run`) necesitaría terminal elevada para siempre. `(RX)` y
    no más: redefinir la tarea sigue exigiendo elevación.
@@ -393,6 +410,7 @@ Docs: https://www.launchd.info/ · https://bun.sh/docs/runtime/http/server
    `schtasks /Run /TN MangaTracker` a mano) arranca el backend con esa configuración.
 
 **Verificación:**
+
 - `curl http://127.0.0.1:5150/health` responde.
 - `Stop-Process` sobre el PID del proceso `bun.exe` → Task Scheduler lo reinicia solo (según
   `RestartOnFailure`, hasta 999 veces cada 1 minuto).
@@ -400,6 +418,7 @@ Docs: https://www.launchd.info/ · https://bun.sh/docs/runtime/http/server
 
 **Workflow de desarrollo posterior**, igual que en Mac — sacar la tarea temporalmente para no
 colisionar con el puerto:
+
 ```powershell
 schtasks /End /TN MangaTracker
 bun run dev
@@ -418,6 +437,7 @@ Docs: https://learn.microsoft.com/windows/win32/taskschd/ · https://bun.sh/docs
 > exige scaffolding vía npm y manifest manual. Plasmo está en modo mantenimiento.
 
 Nuevo proyecto separado:
+
 ```bash
 cd /Users/gaston/Documents/Git
 bunx wxt@latest init manga-tracker-extension -t react --pm bun
@@ -460,6 +480,7 @@ Content script inyectado bajo demanda. Botón temporal en el popup "Enviar event
 > catálogo/home) nunca se envía evento; con confianza < 0.7 tampoco (queda para la Fase 7).
 
 Pipeline en el content script:
+
 1. `GET /api/adapters/:domain` — si hay adapter, aplicarlo.
 2. Si no, correr heurística:
    - Título: `og:title` → `twitter:title` → `<h1>` visible → `document.title` (limpio).
@@ -497,7 +518,7 @@ Interceptar `history.pushState`, `history.replaceState`, evento `popstate`. Re-c
 
 > **Decisión (v2.2, ago 2026): merge HECHO, por puntero.** La objeción de v2.1 (mover events sería
 > un UPDATE sobre un log append-only) era correcta, y se esquiva entera: no se mueve ningún event.
-> El manga absorbido guarda `mergedIntoSlug` y pasa a ser un *alias* — deja de proyectar tarjeta y
+> El manga absorbido guarda `mergedIntoSlug` y pasa a ser un _alias_ — deja de proyectar tarjeta y
 > sus events se leen como parte del grupo del canónico (`resolveMangaGroups`, `src/lib/manga-groups.ts`).
 > Por eso `unmerge` restaura los dos historiales exactos.
 >
@@ -537,6 +558,7 @@ Interceptar `history.pushState`, `history.replaceState`, evento `popstate`. Re-c
 > portadas vía este proxy con `?v=<hash(coverUrl)>` como cache-buster.
 
 Proyecto separado:
+
 ```bash
 cd /Users/gaston/Documents/Git
 bun create vite@latest manga-tracker-dashboard -- --template react-ts
@@ -549,6 +571,7 @@ de `hono/bun` (no el genérico). Al servirse same-origin desde el backend, no di
 red local de Chrome ni necesita CORS.
 
 Vistas:
+
 - `/` — tabla de librería con filtros por sitio y por antigüedad.
 - `/manga/:id` — historial completo.
 - `/duplicates` — sugerencias de merge.
@@ -564,6 +587,7 @@ cluster de Azure dejó de contestar y Atlas habla el mismo protocolo. Apuntar a 
 lo repuebla solo, porque el sync es bidireccional y SQLite manda.
 
 Decisiones que quedaron fijadas al implementarla:
+
 - **La nube nunca está en el camino de un request.** SQLite contesta todas las lecturas y
   escrituras. Se descartó el dual-read ("si hay internet leo de Azure") porque sin transacción
   entre archivo local y cluster remoto las copias divergen y la biblioteca pasaría a depender de
@@ -585,11 +609,13 @@ Decisiones que quedaron fijadas al implementarla:
 ## Consideraciones de largo plazo
 
 **Seguridad:**
+
 - Backend bind a `127.0.0.1`, nunca `0.0.0.0`.
 - CORS estricto: solo el extension-id de la extensión propia y `http://localhost:5150`.
 - Extensión pide `optional_host_permissions` en runtime, no `<all_urls>` en install.
 
 **Rendimiento:**
+
 - Índice compuesto `(mangaId, readAt)` para el query de librería.
 - Volumen esperado: decenas de eventos por día, `.db` <5MB con 10k rows.
 - Desde v0.1.19 el diseño apunta a 10 000 series y un millón de lecturas: la biblioteca es una
@@ -597,11 +623,13 @@ Decisiones que quedaron fijadas al implementarla:
   cada lectura a esa escala).
 
 **Mantenimiento:**
+
 - `bun outdated` + `bun update` cada 6 meses.
 - Si un sitio cambia HTML, la heurística falla, aparece overlay de calibración, se re-aprende con dos clicks.
 - El backend corre con el Bun del sistema (LaunchAgent → `bun run src/index.ts`); mantener Bun al día con `bun upgrade`.
 
 **Portabilidad:**
+
 - `.db` es un archivo. Copiar a otra Mac y apuntar el binario ahí = migración completa.
 
 ## Referencias

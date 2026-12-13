@@ -138,7 +138,7 @@ Este es el módulo más importante. La extensión llama aquí cada vez que lees 
   6. Responde "creado" (201) con el evento y el manga.
 
 - **La regla anti-pérdida de progreso vive aquí:** el servicio **siempre** inserta el evento,
-  aunque el número de capítulo sea *menor* al máximo que ya tenías. Ese es justo el caso de "la web
+  aunque el número de capítulo sea _menor_ al máximo que ya tenías. Ese es justo el caso de "la web
   cambió de servidor y me muestra el capítulo 1": se guarda igual como parte del historial, pero
   **no** hace retroceder tu progreso, porque el "capítulo al que llegaste" se calcula después como
   el máximo de toda tu historia (ver Paso 4). Nada se sobrescribe nunca.
@@ -222,10 +222,10 @@ permite unirlos en una sola tarjeta.
 
 Comparar los slugs completos con distancia de edición no alcanza, y no es un caso hipotético:
 
-| Sitio | Slug |
-|---|---|
-| A | `callate-dragona-malvada-ya-no-quiero-criar-hijos-contigo` |
-| B | `callate-malvado-dragon-ya-no-quiero-criar-hijos-contigo` |
+| Sitio | Slug                                                       |
+| ----- | ---------------------------------------------------------- |
+| A     | `callate-dragona-malvada-ya-no-quiero-criar-hijos-contigo` |
+| B     | `callate-malvado-dragon-ya-no-quiero-criar-hijos-contigo`  |
 
 Como cadenas completas se parecen un **0.79** (dos palabras reordenadas y flexionadas son un
 montón de ediciones dentro de 56 caracteres), pero son el mismo manga. `titleSimilarity`

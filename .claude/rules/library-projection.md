@@ -5,6 +5,7 @@ paths:
   - "prisma/**"
   - "scripts/bench*.ts"
 ---
+
 <!-- origin: 2026-12-02 — moved verbatim from AGENTS.md (each bullet records a failure already hit)
      review-by: 2027-06-01 — re-test with the rule removed; retire if not needed -->
 
@@ -38,7 +39,7 @@ paths:
   - `oldest` is `recent` reversed in both keys (`lastReadAt ASC, mangaId DESC`), so it walks
     the same indexes backwards instead of sorting; never-read cards (`lastReadAt` = epoch) come
     first in it, and `before` is what leaves them out — "read at least once, last before then",
-    the mirror of `since`. `status=reading` means *none of the other statuses*, not an exact
+    the mirror of `since`. `status=reading` means _none of the other statuses_, not an exact
     match, so a status this build does not know (see the convergence rules) is listed where
     `statusFromDb` shows it and the summary counts it.
   - Measured at 10 000 series / 1 000 000 readings (`bun run bench:library`): a page in
