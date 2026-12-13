@@ -35,6 +35,15 @@ paths:
   through the route, which found it on another site under another title. The agent may take
   `AGENT_TIMEOUT_MS` (240 s) and the route lifts Bun's 120 s idle timeout for its request
   (`server.timeout`); running out of time is a 504, not a failure.
+- **Model and effort are the person's, per agent** (`LinkResolverSettings`, `GET`/`PUT
+  /api/link-resolver/settings`, set on the dashboard's `/extension`): null leaves the agent's
+  own configuration, as before. The model is any name matching `MODEL_PATTERN` — never a fixed
+  list, since models retire every few months, and never a value starting with "-", since it
+  lands in an argv. The effort is `low`/`medium`/`high` only: both CLIs take those on every
+  model, while the higher levels exist on some models only and Codex refuses one its model
+  lacks. Claude Code gets `--model`/`--effort`; Codex `--model` and `-c
+  model_reasoning_effort` (its `exec` has no flag of its own). A higher model or effort spends
+  more of the plan's quota.
 - **A site move is decided by the person**, never applied from a suggestion
   (`suggestSiteMoves` only proposes); it rewrites the host where links are served, never an
   event. Moves and hand-set links are local, never synced (`sync.md`).

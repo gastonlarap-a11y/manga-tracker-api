@@ -15,7 +15,8 @@ non-obvious ownership rules stay in AGENTS.md).
   (`GET`/`PUT`/`DELETE /api/site-moves`), local to the machine; the rewrite itself is pure
   (`src/lib/site-moves.ts`) and applied by the library where links are served
 - `src/modules/link-resolver/` — where a chapter is now, asked of an AI agent installed on the
-  machine (`GET /api/link-resolver/agents`, `POST /api/mangas/{id}/resolve-link`); the page it
+  machine (`GET /api/link-resolver/agents`, `GET`/`PUT /api/link-resolver/settings` — the agent,
+  model and effort —, `POST /api/mangas/{id}/resolve-link`); the page it
   proposes is checked by `src/lib/link-check.ts` before it is offered
 - `src/modules/sync/` — optional two-way sync with a MongoDB store — MongoDB Atlas since
   2026-08-31, Azure DocumentDB before, wire-compatible either way (`sync.target.ts` is the ONLY

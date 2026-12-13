@@ -85,7 +85,8 @@ Claude Code loads them automatically; other agents read the file first.
   this machine (Claude Code, Codex — found by absolute path, the service's PATH being the
   system's) where the chapter is now: on request, one at a time, web tools only, in an empty
   temporary directory, and its answer is checked by fetching the page before it is offered.
-  It stores nothing. All of it is local and never synced (see `sync.md`).
+  It stores nothing but the person's choice of agent, model and effort
+  (`LinkResolverSettings`). All of it is local and never synced (see `sync.md`).
 
 - Reading progress is stored as append-only events; current state is derived by projection —
   event rows are never UPDATEd or DELETEd. The only report that does not append: a chapter

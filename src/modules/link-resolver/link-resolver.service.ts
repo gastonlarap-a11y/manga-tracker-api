@@ -30,6 +30,103 @@ export type AgentName = (typeof AGENT_NAMES)[number];
 export const SCOPES = ["same-site", "any-site"] as const;
 export type Scope = (typeof SCOPES)[number];
 
+/**
+ * The effort an agent may be asked for. Both CLIs take these three on every
+ * model they run (Claude Code `--effort`, Codex `model_reasoning_effort`);
+ * the levels above them exist only on some models, and Codex refuses one its
+ * model lacks.
+ */
+export const EFFORTS = ["low", "medium", "high"] as const;
+export type Effort = (typeof EFFORTS)[number];
+
+/**
+ * A model as the agent names it: an alias (`opus`, `sonnet[1m]`) or a full id
+ * (`gpt-6.2-sol`). Never a free string: it lands in an argv, and a value that
+ * starts with "-" would be read as a flag. The list of models is the agent's
+ * to keep — they retire every few months — so any well-formed name is taken.
+ */
+export const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,63}$/;
+
+/** A model and an effort for one agent; null is the agent's own default. */
+export interface AgentTuning {
+  model: string | null;
+  effort: Effort | null;
+}
+
+export interface ResolverSettings {
+  /** The agent a search starts with; null is the first one installed. */
+  agent: AgentName | null;
+  claude: AgentTuning;
+  codex: AgentTuning;
+}
+
+const NO_TUNING: AgentTuning = { model: null, effort: null };
+
+/** What an absent row means: each agent as its own configuration says. */
+export const DEFAULT_RESOLVER_SETTINGS: ResolverSettings = {
+  agent: null,
+  claude: NO_TUNING,
+  codex: NO_TUNING,
+};
+
+const SETTINGS_ID = 1;
+
+function storedTuning(
+  model: string | null,
+  effort: string | null,
+): AgentTuning {
+  // A value the form could not have sent reads as the default, never reaches
+  // a command line.
+  return {
+    model: model !== null && MODEL_PATTERN.test(model) ? model : null,
+    effort: EFFORTS.find((level) => level === effort) ?? null,
+  };
+}
+
+export async function getResolverSettings(): Promise<ResolverSettings> {
+  const row = await prisma.linkResolverSettings.findUnique({
+    where: { id: SETTINGS_ID },
+  });
+  if (row === null) {
+    return DEFAULT_RESOLVER_SETTINGS;
+  }
+  return {
+    agent: AGENT_NAMES.find((name) => name === row.agent) ?? null,
+    claude: storedTuning(row.claudeModel, row.claudeEffort),
+    codex: storedTuning(row.codexModel, row.codexEffort),
+  };
+}
+
+/** The agent a search starts with: the chosen one, while it is installed. */
+export function preferredAgent(
+  installed: InstalledAgent[],
+  settings: ResolverSettings,
+): AgentName | null {
+  return installed.some((agent) => agent.name === settings.agent)
+    ? settings.agent
+    : null;
+}
+
+/** Replaces every value: the dashboard always sends the whole form. */
+export async function saveResolverSettings(
+  settings: ResolverSettings,
+): Promise<ResolverSettings> {
+  const data = {
+    agent: settings.agent,
+    claudeModel: settings.claude.model,
+    claudeEffort: settings.claude.effort,
+    codexModel: settings.codex.model,
+    codexEffort: settings.codex.effort,
+    updatedAt: new Date(),
+  };
+  await prisma.linkResolverSettings.upsert({
+    where: { id: SETTINGS_ID },
+    create: { id: SETTINGS_ID, ...data },
+    update: data,
+  });
+  return settings;
+}
+
 export interface InstalledAgent {
   name: AgentName;
   path: string;
@@ -181,6 +278,7 @@ export interface AgentCommand {
 export function agentCommand(
   agent: InstalledAgent,
   workDir: string,
+  tuning: AgentTuning = NO_TUNING,
 ): AgentCommand {
   if (agent.name === "claude") {
     return {
@@ -202,6 +300,9 @@ export function agentCommand(
         "dontAsk",
         "--strict-mcp-config",
         "--no-session-persistence",
+        // Absent, the agent's own settings decide, as they always did.
+        ...(tuning.model === null ? [] : ["--model", tuning.model]),
+        ...(tuning.effort === null ? [] : ["--effort", tuning.effort]),
       ],
     };
   }
@@ -217,6 +318,12 @@ export function agentCommand(
       'web_search="live"',
       "--ephemeral",
       "--skip-git-repo-check",
+      ...(tuning.model === null ? [] : ["--model", tuning.model]),
+      // No flag of its own in `codex exec --help`; the key its documentation
+      // names, set the way web_search is above.
+      ...(tuning.effort === null
+        ? []
+        : ["-c", `model_reasoning_effort="${tuning.effort}"`]),
       "--output-schema",
       join(workDir, "schema.json"),
       "--output-last-message",
@@ -487,7 +594,8 @@ export async function resolveLink(
       join(workDir, "schema.json"),
       JSON.stringify(ANSWER_JSON_SCHEMA),
     );
-    const command = agentCommand(agent, workDir);
+    const settings = await getResolverSettings();
+    const command = agentCommand(agent, workDir, settings[agent.name]);
     let answer: AgentAnswer;
     try {
       const output = await deps.run(
