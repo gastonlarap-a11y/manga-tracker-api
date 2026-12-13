@@ -4,6 +4,7 @@ paths:
   - "src/config.ts"
   - "scripts/sync-*.ts"
 ---
+
 <!-- origin: 2026-12-02 — moved verbatim from AGENTS.md (each bullet records a failure already hit)
      review-by: 2027-06-01 — re-test with the rule removed; retire if not needed -->
 
@@ -16,8 +17,8 @@ paths:
     not a secret, has no dev/prod value and is not derived per machine. A checkout must leave it
     unset (the default next to the source is correct); only the packaged app sets it, because
     there the server is a single bundled file with no `src/` tree above it to walk up from. There is deliberately no
-  per-environment file tree: Bun only auto-loads `.env`, `.env.<NODE_ENV>` and `.env.local` from
-  the cwd, and `.gitignore` covers `.env*` but would not cover a nested `env/` directory.
+    per-environment file tree: Bun only auto-loads `.env`, `.env.<NODE_ENV>` and `.env.local` from
+    the cwd, and `.gitignore` covers `.env*` but would not cover a nested `env/` directory.
 - `MONGODB_URL` is stored in direct form (`mongodb://host:10260/?tls=true&…`), never
   `mongodb+srv://`. Bun on Windows does not read the system DNS servers — `dns.getServers()`
   returns `["127.0.0.1"]` — so every SRV lookup fails with `querySrv ECONNREFUSED` and sync never
@@ -39,7 +40,7 @@ paths:
 - **The service starts `launch.js`, not `index.js`.** The launcher reads the sync credential out
   of the system keystore and puts it in the server's environment in memory, so the service's own
   configuration never holds it. It serves in the same process — `Bun.serve(indexModule.default)`
-  — because Bun starts a server from an *entrypoint's* default export and only an entrypoint's;
+  — because Bun starts a server from an _entrypoint's_ default export and only an entrypoint's;
   a module reached through `import()` is just a module. One process, and the PID the service
   manager watches is the one serving.
   - **`MONGODB_URL` in the configuration is a three-valued thing**: empty (off), `keystore` (on,

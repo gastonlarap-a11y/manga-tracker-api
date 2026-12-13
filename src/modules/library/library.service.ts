@@ -3,8 +3,10 @@ import {
   inChunks,
   NEVER_READ,
   refreshProjection,
+  resumeUrlOf,
   storedCoverIds,
 } from "../../db/library-projection";
+import { loadSiteMoves } from "../../db/site-moves";
 import type {
   LibraryEntry,
   Manga,
@@ -15,6 +17,7 @@ import { calendarDayIn, daysEndingOn } from "../../lib/calendar-day";
 import { chapterKey } from "../../lib/normalize";
 import { type MangaStatus, NOT_READING, statusFromDb } from "../../lib/schemas";
 import { searchKeyOf } from "../../lib/search-key";
+import { movedUrl } from "../../lib/site-moves";
 import { publishLibraryChanged } from "../events/events.bus";
 
 export interface LibraryFilters {
@@ -49,10 +52,18 @@ export interface UpdateMangaInput {
   tags?: string[];
   // string = manual cover; null = clear (the next reading may refill it)
   coverUrl?: string | null;
+  // string = resume here instead of the last chapter's link; null = clear
+  resumeUrl?: string | null;
 }
 
-/** A card as the routes render it, from its row in the read model. */
-function toProjection(entry: LibraryEntry): LibraryProjection {
+/**
+ * A card as the routes render it, from its row in the read model. Its link is
+ * served on the host its site moved to, if it moved.
+ */
+function toProjection(
+  entry: LibraryEntry,
+  moves: ReadonlyMap<string, string>,
+): LibraryProjection {
   return {
     id: entry.mangaId,
     canonicalName: entry.canonicalName,
@@ -71,7 +82,10 @@ function toProjection(entry: LibraryEntry): LibraryProjection {
       entry.lastChapterLabel !== null
         ? { readAt: entry.lastReadAt, chapterLabel: entry.lastChapterLabel }
         : null,
-    lastSourceUrl: entry.lastSourceUrl,
+    lastSourceUrl:
+      entry.lastSourceUrl === null
+        ? null
+        : movedUrl(entry.lastSourceUrl, moves),
     readCount: entry.readCount,
     // Cast justified: written by projectEntry as a JSON array of strings.
     sourceDomains: JSON.parse(entry.sourceDomains) as string[],
@@ -146,11 +160,14 @@ export async function getLibrary(
   filters: LibraryFilters,
 ): Promise<LibraryProjection[]> {
   await refreshProjection();
-  const entries = await prisma.libraryEntry.findMany({
-    where: whereFor(filters),
-    orderBy: RECENT,
-  });
-  return entries.map(toProjection);
+  const [entries, moves] = await Promise.all([
+    prisma.libraryEntry.findMany({
+      where: whereFor(filters),
+      orderBy: RECENT,
+    }),
+    loadSiteMoves(),
+  ]);
+  return entries.map((entry) => toProjection(entry, moves));
 }
 
 export interface LibraryPageQuery extends LibraryQuery {
@@ -278,15 +295,18 @@ export async function getLibraryPage(
     ];
   }
   // One more than asked: whether it comes back says if there is a next page.
-  const rows = await prisma.libraryEntry.findMany({
-    where,
-    orderBy: ORDER[query.sort],
-    take: query.limit + 1,
-  });
+  const [rows, moves] = await Promise.all([
+    prisma.libraryEntry.findMany({
+      where,
+      orderBy: ORDER[query.sort],
+      take: query.limit + 1,
+    }),
+    loadSiteMoves(),
+  ]);
   const items = rows.slice(0, query.limit);
   const last = items.at(-1);
   return {
-    items: items.map(toProjection),
+    items: items.map((entry) => toProjection(entry, moves)),
     nextCursor:
       rows.length > query.limit && last !== undefined
         ? encodeCursor(cursorOf(query.sort, last))
@@ -520,6 +540,23 @@ export interface HistoryEvent extends ReadingEvent {
   alsoReadOn: string[];
 }
 
+/** Where a series was read: the latest chapter on each site. */
+export interface SeriesSource {
+  /** The site as it was read, even when it has moved since. */
+  domain: string;
+  /** The latest chapter's link, served on the host the site moved to. */
+  url: string;
+  chapterLabel: string;
+  chapterNumber: number | null;
+  readAt: Date;
+}
+
+/** Where the card resumes, and whether the link was set by hand. */
+export interface ResumeLink {
+  url: string;
+  setByHand: boolean;
+}
+
 /** A manga row without its cover bytes, told whether it has any. */
 export type MangaRow = Omit<Manga, "coverImage"> & { hasStoredCover: boolean };
 
@@ -538,12 +575,15 @@ export async function getMangaHistory(id: string): Promise<{
   /** The mangas merged into this one; the dashboard lists them to undo a merge. */
   aliases: MangaRow[];
   events: HistoryEvent[];
+  resume: ResumeLink | null;
+  /** Every site the series was read on, the most recently read first. */
+  sources: SeriesSource[];
 } | null> {
   const group = await loadGroupOf(id);
   if (group === null || !(await hasCard(group.canonicalId))) {
     return null;
   }
-  const [rows, stored, events] = await Promise.all([
+  const [rows, stored, read, moves] = await Promise.all([
     prisma.manga.findMany({
       where: { id: { in: group.memberIds } },
       omit: { coverImage: true },
@@ -554,7 +594,13 @@ export async function getMangaHistory(id: string): Promise<{
       where: { mangaId: { in: group.memberIds } },
       orderBy: { readAt: "desc" },
     }),
+    loadSiteMoves(),
   ]);
+  // Every link served as it reads today; the domain stays the one read on.
+  const events = read.map((event) => ({
+    ...event,
+    sourceUrl: movedUrl(event.sourceUrl, moves),
+  }));
   const withFlag = rows.map((row) => ({
     ...row,
     hasStoredCover: stored.has(row.id),
@@ -563,11 +609,32 @@ export async function getMangaHistory(id: string): Promise<{
   if (manga === undefined) {
     return null;
   }
+  const resume = resumeUrlOf(manga, events[0] ?? null);
   return {
     manga,
     aliases: withFlag.filter((row) => row.id !== group.canonicalId),
     events: dedupeChapters(events),
+    resume:
+      resume === null ? null : { ...resume, url: movedUrl(resume.url, moves) },
+    sources: latestPerDomain(events),
   };
+}
+
+/** Input must be sorted most-recent-first; so is the output. */
+function latestPerDomain(events: readonly ReadingEvent[]): SeriesSource[] {
+  const byDomain = new Map<string, SeriesSource>();
+  for (const event of events) {
+    if (!byDomain.has(event.sourceDomain)) {
+      byDomain.set(event.sourceDomain, {
+        domain: event.sourceDomain,
+        url: event.sourceUrl,
+        chapterLabel: event.chapterLabel,
+        chapterNumber: event.chapterNumber,
+        readAt: event.readAt,
+      });
+    }
+  }
+  return [...byDomain.values()];
 }
 
 /** Input must be sorted most-recent-first; output keeps that order. */
@@ -610,12 +677,26 @@ export async function updateManga(
   if (!existing || existing.deletedAt !== null) {
     return null;
   }
+  // The resume link is local and never synced: changing only that must not
+  // stamp updatedAt, or the next sync would push the manga for nothing and
+  // win a last-write-wins race it has no part in.
+  const synced =
+    input.canonicalName !== undefined ||
+    input.status !== undefined ||
+    input.tags !== undefined ||
+    input.coverUrl !== undefined;
   const manga = await prisma.manga.update({
     where: { id: existing.id },
     data: {
       // Every writer stamps updatedAt by hand — see the schema comment on why
       // @updatedAt would break convergence between machines.
-      updatedAt: new Date(),
+      ...(synced ? { updatedAt: new Date() } : {}),
+      ...(input.resumeUrl !== undefined
+        ? {
+            resumeUrl: input.resumeUrl,
+            resumeUrlAt: input.resumeUrl === null ? null : new Date(),
+          }
+        : {}),
       ...(input.canonicalName !== undefined
         ? { canonicalName: input.canonicalName }
         : {}),

@@ -7,6 +7,7 @@ background scraping. The one outward connection is opt-in sync to a MongoDB-comp
 the user owns, off unless configured. Full directory map: [docs/LAYOUT.md](docs/LAYOUT.md).
 
 ## Non-obvious locations
+
 - Only `src/config.ts` reads env vars; everything else receives values from it
   (`DATABASE_URL`, `PORT`, and the optional `MONGODB_URL` / `MONGODB_DB`).
 - `src/db/library-projection.ts` — the only writer of `LibraryEntry`, `LibraryEntryDomain`,
@@ -19,6 +20,7 @@ the user owns, off unless configured. Full directory map: [docs/LAYOUT.md](docs/
 - `PLAN.md` + `docs/GUIA-IMPLEMENTACION.md` — roadmap and module specs.
 
 ## Commands
+
 - Dev: `bun run dev` · Test: `bun test` · Single test: `bun test <file>`
 - Lint: `bun run lint` · Format: `bun run format` · Typecheck: `bun run typecheck`
 - Prisma client: `bun run db:generate` · Migrations: `bun run db:migrate`
@@ -35,19 +37,22 @@ Bun must be ≥ 1.4 (`mongodb` 7 / `bson@7` throws on import under 1.3).
 > "TypeScript (Native Preview)" ext via `js/ts.*` settings (see `.vscode/`), not `typescript.tsdk`.
 
 ## Area rules — read before touching these paths
+
 Claude Code loads them automatically; other agents read the file first.
 
-| Touching | Read |
-|---|---|
-| `deploy/**`, `scripts/package.ts`, `runtime/**`, CI workflows | `.claude/rules/deploy-service.md` |
-| `deploy/**`, `src/config.ts`, sync scripts | `.claude/rules/deploy-secrets.md` |
-| `src/modules/sync/**`, `test-setup.ts`, `prisma/schema.prisma` | `.claude/rules/sync.md` |
-| `src/db/**`, `src/modules/library/**`, `prisma/**` | `.claude/rules/library-projection.md` |
-| duplicates module, `similarity*`, `duplicate-candidates*`, `manga-groups*` | `.claude/rules/duplicates.md` |
-| site-rules, extension-config, adapters, events, `normalize*` | `.claude/rules/extension-contract.md` |
-| `src/index.ts`, `*.routes.ts`, guard/cors/port, health, embedding | `.claude/rules/http-surface.md` |
+| Touching                                                                   | Read                                  |
+| -------------------------------------------------------------------------- | ------------------------------------- |
+| `deploy/**`, `scripts/package.ts`, `runtime/**`, CI workflows              | `.claude/rules/deploy-service.md`     |
+| `deploy/**`, `src/config.ts`, sync scripts                                 | `.claude/rules/deploy-secrets.md`     |
+| `src/modules/sync/**`, `test-setup.ts`, `prisma/schema.prisma`             | `.claude/rules/sync.md`               |
+| `src/db/**`, `src/modules/library/**`, `prisma/**`                         | `.claude/rules/library-projection.md` |
+| duplicates module, `similarity*`, `duplicate-candidates*`, `manga-groups*` | `.claude/rules/duplicates.md`         |
+| site-rules, extension-config, adapters, events, `normalize*`               | `.claude/rules/extension-contract.md` |
+| `src/index.ts`, `*.routes.ts`, guard/cors/port, health, embedding          | `.claude/rules/http-surface.md`       |
+| link-resolver module, `link-check*`, `site-moves*`                         | `.claude/rules/link-resolver.md`      |
 
 ## Rules
+
 - Every route is defined with `createRoute` (zod-openapi) so it appears in `/openapi.json`
   and the `/docs` Swagger UI; Zod schemas are the source of truth for request/response types.
   A JSON request body is declared `required: true`.
@@ -70,12 +75,24 @@ Claude Code loads them automatically; other agents read the file first.
   no visible reason. Anything with a side effect stays on its own side of the line.
 
 ## Architecture
+
+- **A link that stopped working is fixed for every site, in layers, never by a site rule.**
+  Sites move domains, restamp their URLs and close. `SiteMove` rewrites the host of every link
+  read on a site that moved, when it is served (`src/lib/site-moves.ts`; suggested from the
+  history, applied only once confirmed); `Manga.resumeUrl` is a link set by hand that wins
+  until the next chapter read (`resumeUrlOf` in the projection); the history lists every site
+  a series was read on (`sources`); and `modules/link-resolver` asks an AI agent installed on
+  this machine (Claude Code, Codex — found by absolute path, the service's PATH being the
+  system's) where the chapter is now: on request, one at a time, web tools only, in an empty
+  temporary directory, and its answer is checked by fetching the page before it is offered.
+  It stores nothing. All of it is local and never synced (see `sync.md`).
+
 - Reading progress is stored as append-only events; current state is derived by projection —
   event rows are never UPDATEd or DELETEd. The only report that does not append: a chapter
   already present in the manga's history (re-reads/reloads) returns its existing event.
 - **A card is a GROUP of mangas, not a row.** One series read on two sites under two different
   titles produces two `Manga` rows; merging them sets `mergedIntoSlug` on the absorbed one,
-  which turns it into an *alias*: it stops projecting a card of its own and its events are read
+  which turns it into an _alias_: it stops projecting a card of its own and its events are read
   as part of the canonical's history. **No `ReadingEvent` is ever moved** — that is what makes
   merging compatible with the append-only rule, and what makes unmerge a lossless undo.
   - Anything that reads or writes a card goes through the group: `resolveMangaGroups`
@@ -102,6 +119,7 @@ Claude Code loads them automatically; other agents read the file first.
   removed for being absent on one side, and `updatedAt` is never `@updatedAt` (see `sync.md`).
 
 ## Engineering standards
+
 - Every feature ships with its tests. Run `bun run lint` + `bun run typecheck` + `bun test`
   before declaring work done; report real results.
 - The suite must pass on macOS, Windows and Linux (CI) — `bun run deploy` gates on it on every

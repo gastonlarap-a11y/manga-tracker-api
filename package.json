@@ -20,19 +20,19 @@
     "setup:windows": "bun run deploy/bootstrap-windows.ts"
   },
   "dependencies": {
-    "@hono/swagger-ui": "^0.6.1",
-    "@hono/zod-openapi": "^1.6.3",
-    "@prisma/adapter-libsql": "^7.10.0",
-    "@prisma/client": "^7.10.0",
-    "hono": "^4.13.12",
-    "mongodb": "^7.7.0",
-    "zod": "^4.6.5"
+    "@hono/swagger-ui": "^0.6.3",
+    "@hono/zod-openapi": "^1.6.4",
+    "@prisma/adapter-libsql": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "hono": "^4.13.26",
+    "mongodb": "^7.10.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.5.15",
-    "@types/bun": "1.4.2",
-    "happy-dom": "^20.14.5",
-    "prisma": "^7.10.0",
+    "@biomejs/biome": "^2.6.11",
+    "@types/bun": "1.4.5",
+    "happy-dom": "^21.0.4",
+    "prisma": "^7.10.1",
     "typescript": "^7.0.2"
   }
 }

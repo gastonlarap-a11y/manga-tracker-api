@@ -5,6 +5,7 @@ paths:
   - "runtime/**"
   - ".github/workflows/**"
 ---
+
 <!-- origin: 2026-12-02 — moved verbatim from AGENTS.md (each bullet records a failure already hit)
      review-by: 2027-06-01 — re-test with the rule removed; retire if not needed -->
 

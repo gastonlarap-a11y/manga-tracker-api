@@ -87,6 +87,29 @@ describe("seriesKeyFromUrl", () => {
     expect(seriesKeyFromUrl("javascript:alert(1)")).toBeNull();
   });
 
+  it("drops a publication stamp that a site restamps on every chapter", () => {
+    const lastWeek = seriesKeyFromUrl(
+      "https://zonaolympus.example/series/comic-secta-de-la-montana-20261206-080442117",
+    );
+    expect(lastWeek).toBe(
+      "zonaolympus.example/series/comic-secta-de-la-montana",
+    );
+    expect(
+      seriesKeyFromUrl(
+        "https://zonaolympus.example/series/comic-secta-de-la-montana-20261213-080420183/",
+      ),
+    ).toBe(lastWeek);
+  });
+
+  it("keeps numbers that are part of a title", () => {
+    expect(seriesKeyFromUrl("https://sitio-a.com/manga/temporada-2")).toBe(
+      "sitio-a.com/manga/temporada-2",
+    );
+    expect(seriesKeyFromUrl("https://sitio-a.com/manga/2024-12345678")).toBe(
+      "sitio-a.com/manga/2024-12345678",
+    );
+  });
+
   it("keeps two sites apart even when the path matches", () => {
     expect(seriesKeyFromUrl("https://sitio-a.com/manga/dragona")).not.toBe(
       seriesKeyFromUrl("https://sitio-b.com/manga/dragona"),

@@ -51,6 +51,13 @@ model Manga {
   // two machines mint different uuids for the same manga but agree on the slug.
   // Converges last-write-wins on updatedAt, like every other field here.
   mergedIntoSlug String?
+  // Where to resume, set by hand when the last chapter's link stopped working
+  // (a site restamped its URLs, moved, or closed). Wins over the latest reading
+  // only while it is newer than it, so the next chapter read replaces it with
+  // nothing to clear — and no event is ever rewritten. Local to this machine:
+  // never synced, so setting it does not stamp updatedAt.
+  resumeUrl      String?
+  resumeUrlAt    DateTime?
 
   events ReadingEvent[]
 
@@ -245,4 +252,18 @@ model ExtensionSettings {
   readMinSeconds       Int      @default(30)
   readMinScrollPercent Int      @default(80)
   updatedAt            DateTime @default(now())
+}
+
+/// A reading site that moved to another host, or one that did not.
+///
+/// Sites rotate domains and some carry every path across unchanged; a row here
+/// rewrites the host of every link read on `fromHost` when it is served, so the
+/// links of all its series work again without touching a single event. A null
+/// `toHost` is a suggestion turned down: the two hosts are not the same site.
+/// Decided by the person, never inferred and applied on its own — reading one
+/// series on two sites is normal. Local to this machine and never synced.
+model SiteMove {
+  fromHost  String   @id
+  toHost    String?
+  decidedAt DateTime @default(now())
 }

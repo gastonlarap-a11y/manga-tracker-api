@@ -11,6 +11,12 @@ non-obvious ownership rules stay in AGENTS.md).
   in the library module because duplicates reads it too
 - `src/modules/<feature>/` — one vertical slice: `*.routes.ts` + `*.service.ts` + `*.test.ts`
   (plus extra colocated units when needed, e.g. `events/events.bus.ts`)
+- `src/modules/site-moves/` — the sites read on and the moves decided about them
+  (`GET`/`PUT`/`DELETE /api/site-moves`), local to the machine; the rewrite itself is pure
+  (`src/lib/site-moves.ts`) and applied by the library where links are served
+- `src/modules/link-resolver/` — where a chapter is now, asked of an AI agent installed on the
+  machine (`GET /api/link-resolver/agents`, `POST /api/mangas/{id}/resolve-link`); the page it
+  proposes is checked by `src/lib/link-check.ts` before it is offered
 - `src/modules/sync/` — optional two-way sync with a MongoDB store — MongoDB Atlas since
   2026-08-31, Azure DocumentDB before, wire-compatible either way (`sync.target.ts` is the ONLY
   file allowed to import `mongodb`; `sync.mapper.ts` is pure and driver-free)

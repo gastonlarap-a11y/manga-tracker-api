@@ -60,11 +60,11 @@ Runs lint + typecheck + tests, applies pending migrations to the production data
 full LaunchAgent reload and waits for `/health`. It aborts before restarting anything if a check
 or a migration fails, so the running service is never left in a half-deployed state.
 
-| Flag | Effect |
-|---|---|
-| `--dry-run` | Print every step, change nothing |
-| `--with-env` | Refresh the plist from Key Vault first (`env:pull --prod`) |
-| `--skip-checks` | Skip lint, typecheck and tests |
+| Flag            | Effect                                                     |
+| --------------- | ---------------------------------------------------------- |
+| `--dry-run`     | Print every step, change nothing                           |
+| `--with-env`    | Refresh the plist from Key Vault first (`env:pull --prod`) |
+| `--skip-checks` | Skip lint, typecheck and tests                             |
 
 > Prod runs **the current checkout**, not `main`. After merging a PR, `git switch main`,
 > `git pull`, then deploy — otherwise prod keeps running whatever branch is checked out. The
@@ -72,13 +72,13 @@ or a migration fails, so the running service is never left in a half-deployed st
 
 ## Configuration and credentials
 
-| Command | What it does |
-|---|---|
-| `bun run deploy:provision` | Create the Key Vault + grant yourself access. Idempotent |
-| `bun run env:push` | Upload `MONGODB_URL` to the vault |
-| `bun run env:pull` | Write `.env` (dev) |
-| `bun run env:pull --prod` | Write the prod config (plist on macOS, `prod.env` on Windows). `sync:bootstrap` is an alias of this |
-| `bun run env:show` | Every profile + whether `.env` and the prod config match. Read-only, no network |
+| Command                    | What it does                                                                                        |
+| -------------------------- | --------------------------------------------------------------------------------------------------- |
+| `bun run deploy:provision` | Create the Key Vault + grant yourself access. Idempotent                                            |
+| `bun run env:push`         | Upload `MONGODB_URL` to the vault                                                                   |
+| `bun run env:pull`         | Write `.env` (dev)                                                                                  |
+| `bun run env:pull --prod`  | Write the prod config (plist on macOS, `prod.env` on Windows). `sync:bootstrap` is an alias of this |
+| `bun run env:show`         | Every profile + whether `.env` and the prod config match. Read-only, no network                     |
 
 Every command takes `--vault <name>`; `MANGATRACKER_VAULT` does the same. The default lives in
 `deploy/azure.json` (`kv-mangatracker`, resource group `rg-proyectos-personales`, `brazilsouth`).
@@ -86,10 +86,10 @@ Every command takes `--vault <name>`; `MANGATRACKER_VAULT` does the same. The de
 The prod config carries the sync config, and that is deliberate: it keeps `bun run dev` out of the
 production database. Its env vars win over `.env`, so the same checkout serves both.
 
-| Where | `MONGODB_DB` | Effect |
-|---|---|---|
-| plist / `prod.env` | `mangatracker` | Production syncs |
-| `.env` | `mangatracker_dev` | Dev syncs somewhere harmless |
+| Where              | `MONGODB_DB`       | Effect                       |
+| ------------------ | ------------------ | ---------------------------- |
+| plist / `prod.env` | `mangatracker`     | Production syncs             |
+| `.env`             | `mangatracker_dev` | Dev syncs somewhere harmless |
 
 - The plist (macOS) / `prod.env` (Windows) holds `MONGODB_URL=keystore`, a pointer: the
   launcher reads the real value from the Keychain / DPAPI at startup. Only older installs and
@@ -113,6 +113,7 @@ Only if `bun run deploy` itself is broken.
 2. `DATABASE_URL="file:$HOME/Library/Application Support/MangaTracker/mangatracker.db" bunx --bun prisma migrate deploy`
 3. Full reload — **not** `kickstart -k`, which restarts the process against the configuration
    launchd already has in memory and silently ignores changed env vars:
+
    ```bash
    launchctl bootout gui/$(id -u)/com.mangatracker
    # Wait for it to actually be gone before loading again, or bootstrap races the
@@ -120,6 +121,7 @@ Only if `bun run deploy` itself is broken.
    while launchctl print gui/$(id -u)/com.mangatracker >/dev/null 2>&1; do sleep 0.25; done
    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.mangatracker.plist
    ```
+
    `bun run deploy` does exactly this, with a bounded wait and up to 3 bootstrap attempts.
 4. `curl -s http://127.0.0.1:5150/health` → `{"status":"ok"}`
 
@@ -128,12 +130,14 @@ Only if `bun run deploy` itself is broken.
 1. `bun run lint` + `bun run typecheck` + `bun test`
 2. `$env:DATABASE_URL = "file:$($env:LOCALAPPDATA -replace '\\','/')/MangaTracker/mangatracker.db"; bunx --bun prisma migrate deploy`
 3. Full reload — end then run, so `bun --env-file=` rereads `prod.env`:
+
    ```powershell
    schtasks /End /TN MangaTracker
    # Wait for it to actually stop before running again, same reasoning as the macOS wait above.
    while ((schtasks /Query /TN MangaTracker /FO LIST /V | Select-String "Status:\s*Running")) { Start-Sleep -Milliseconds 250 }
    schtasks /Run /TN MangaTracker
    ```
+
    `bun run deploy` does exactly this, with a bounded wait and up to 3 run attempts.
 4. `curl http://127.0.0.1:5150/health` → `{"status":"ok"}`
 

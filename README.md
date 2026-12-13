@@ -29,7 +29,7 @@ bun run dev             # serves on http://127.0.0.1:5150
 
 There is no separate migration step: the server applies the migrations in
 `prisma/migrations/` on startup (`src/db/migrate.ts`), creating the database if it does not
-exist. `bun run db:migrate` is for *authoring* a new migration, not for running the app.
+exist. `bun run db:migrate` is for _authoring_ a new migration, not for running the app.
 
 Check it answers:
 
@@ -43,13 +43,13 @@ finds this server by probing ports 5150-5159 and matching that `service` name.
 
 ### Environment variables
 
-| Variable | Required | What it does |
-|---|---|---|
-| `DATABASE_URL` | yes | SQLite file location — the source of truth |
-| `PORT` | no (5150) | Port the API listens on, always bound to `127.0.0.1`. The CORS allowlist follows it, so a different port needs no other change. `0` is rejected: nothing could then find the server |
-| `EXTENSION_IDS` | no (both published ids: the unpacked one and the Web Store's) | Comma-separated Chrome extension ids allowed through CORS. Several at once, so a Web Store build and a locally loaded one can both talk to the backend. A malformed id fails startup instead of being skipped |
-| `MONGODB_URL` | no | Connection string of a MongoDB-compatible store you own (Atlas, …), in direct `mongodb://host:27017,…/?tls=true` form — **not** `mongodb+srv://` (Bun on Windows returns `["127.0.0.1"]` from `dns.getServers()`, so every SRV lookup fails; the desktop app converts one when you paste it). In an installed service the value is `keystore`: the launcher reads the real one from the Keychain or DPAPI at startup. **Unset means the replica is off** and the app behaves exactly as it did before it existed |
-| `MONGODB_DB` | no (`mangatracker`) | Database name inside the cluster |
+| Variable        | Required                                                      | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| --------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`  | yes                                                           | SQLite file location — the source of truth                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `PORT`          | no (5150)                                                     | Port the API listens on, always bound to `127.0.0.1`. The CORS allowlist follows it, so a different port needs no other change. `0` is rejected: nothing could then find the server                                                                                                                                                                                                                                                                                                                              |
+| `EXTENSION_IDS` | no (both published ids: the unpacked one and the Web Store's) | Comma-separated Chrome extension ids allowed through CORS. Several at once, so a Web Store build and a locally loaded one can both talk to the backend. A malformed id fails startup instead of being skipped                                                                                                                                                                                                                                                                                                    |
+| `MONGODB_URL`   | no                                                            | Connection string of a MongoDB-compatible store you own (Atlas, …), in direct `mongodb://host:27017,…/?tls=true` form — **not** `mongodb+srv://` (Bun on Windows returns `["127.0.0.1"]` from `dns.getServers()`, so every SRV lookup fails; the desktop app converts one when you paste it). In an installed service the value is `keystore`: the launcher reads the real one from the Keychain or DPAPI at startup. **Unset means the replica is off** and the app behaves exactly as it did before it existed |
+| `MONGODB_DB`    | no (`mangatracker`)                                           | Database name inside the cluster                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 Production and development share this checkout, so they are kept apart by database name: the
 LaunchAgent plist sets `MONGODB_DB=mangatracker` and `.env` sets `MONGODB_DB=mangatracker_dev`
@@ -74,29 +74,29 @@ other two are derived from the profile. Adding a variable means adding an entry 
 
 ## Commands
 
-| Command | What it does |
-|---|---|
-| `bun run dev` | Start the dev server with hot reload on http://127.0.0.1:5150 |
-| `bun test` | Run the test suite (Bun's built-in runner) |
-| `bun run lint` | Lint and check formatting with Biome |
-| `bun run format` | Fix lint issues and format with Biome |
-| `bun run typecheck` | Type-check with `tsc --noEmit` |
-| `bun run db:generate` | Generate the Prisma client into `src/generated/prisma/` |
-| `bun run db:migrate` | Create/apply development migrations (`prisma migrate dev`) |
-| `bun run sync:inspect` | Show what the shared store holds (counts, indexes, cover bytes, a sample document) |
-| `bun run sync:bootstrap` | Recover the sync credential on a new machine (alias of `env:pull --prod`) |
+| Command                  | What it does                                                                       |
+| ------------------------ | ---------------------------------------------------------------------------------- |
+| `bun run dev`            | Start the dev server with hot reload on http://127.0.0.1:5150                      |
+| `bun test`               | Run the test suite (Bun's built-in runner)                                         |
+| `bun run lint`           | Lint and check formatting with Biome                                               |
+| `bun run format`         | Fix lint issues and format with Biome                                              |
+| `bun run typecheck`      | Type-check with `tsc --noEmit`                                                     |
+| `bun run db:generate`    | Generate the Prisma client into `src/generated/prisma/`                            |
+| `bun run db:migrate`     | Create/apply development migrations (`prisma migrate dev`)                         |
+| `bun run sync:inspect`   | Show what the shared store holds (counts, indexes, cover bytes, a sample document) |
+| `bun run sync:bootstrap` | Recover the sync credential on a new machine (alias of `env:pull --prod`)          |
 
 ### Deployment and configuration
 
-| Command | What it does |
-|---|---|
-| `bun run deploy` | Publish this checkout: checks → prod migrations → LaunchAgent reload → health probe |
-| `bun run deploy --dry-run` | Report every step without changing anything |
-| `bun run deploy:provision` | Create the Azure Key Vault and grant yourself access (idempotent) |
-| `bun run env:push` | Upload the shared secrets to Key Vault |
-| `bun run env:pull` | Write `.env` for development, resolving secrets from Key Vault |
-| `bun run env:pull --prod` | Same, into the LaunchAgent plist |
-| `bun run env:show` | Print every profile and whether the files on disk match. Read-only, no network |
+| Command                                               | What it does                                                                                                                           |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `bun run deploy`                                      | Publish this checkout: checks → prod migrations → LaunchAgent reload → health probe                                                    |
+| `bun run deploy --dry-run`                            | Report every step without changing anything                                                                                            |
+| `bun run deploy:provision`                            | Create the Azure Key Vault and grant yourself access (idempotent)                                                                      |
+| `bun run env:push`                                    | Upload the shared secrets to Key Vault                                                                                                 |
+| `bun run env:pull`                                    | Write `.env` for development, resolving secrets from Key Vault                                                                         |
+| `bun run env:pull --prod`                             | Same, into the LaunchAgent plist                                                                                                       |
+| `bun run env:show`                                    | Print every profile and whether the files on disk match. Read-only, no network                                                         |
 | `bun run package -- --out <dir> [--dashboard <dist>]` | Build the shippable tree the desktop app bundles: `index.js`, `launch.js`, `service.js`, migrations, the native driver from `runtime/` |
 
 Useful flags: `deploy --with-env` refreshes the plist first, `deploy --skip-checks` skips
@@ -145,10 +145,10 @@ Optional. SQLite still answers every read and write — the cluster never sits i
 but it is no longer the only writer: several machines converge on one shared store, so switching
 laptops needs no action at all.
 
-| Endpoint | What it does |
-|---|---|
-| `GET /api/sync/status` | Sync state (local-only, never touches the network) |
-| `POST /api/sync/now?covers=true` | Pulls, merges and pushes right now; `covers=true` also moves cover bytes |
+| Endpoint                            | What it does                                                                                                   |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `GET /api/sync/status`              | Sync state (local-only, never touches the network)                                                             |
+| `POST /api/sync/now?covers=true`    | Pulls, merges and pushes right now; `covers=true` also moves cover bytes                                       |
 | `POST /api/sync/restore?force=true` | Throws the local database away and rebuilds it. Not needed to switch machines — a plain sync merges both sides |
 
 To look at the shared store itself rather than the sync state, run `bun run sync:inspect`.
@@ -220,7 +220,7 @@ on Windows, a scheduled task. The production database lives in
 
 **On a machine the desktop app installed, the registered program is the app's
 `launch.js`**, under `…/MangaTracker/runtime/app/`, not this checkout. `bun run deploy` below
-migrates the production database and reloads *whatever is registered*, so there it does not
+migrates the production database and reloads _whatever is registered_, so there it does not
 switch the service to this checkout's code: the backend such a machine runs is updated by a
 desktop release, which bundles this repository at a pinned commit. The two share one service
 identity (label, plist, task name) on purpose — one backend per machine — which is also why

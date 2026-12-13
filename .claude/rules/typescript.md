@@ -4,6 +4,7 @@ paths:
 ---
 
 # TypeScript rules
+
 - No `any`: use `unknown` plus narrowing, or a proper type. `as` casts need a comment
   justifying them.
 - Type-only imports use `import type { ... }` (`verbatimModuleSyntax` is enabled).

@@ -1377,3 +1377,163 @@ describe("GET /mangas/{id}/cover caching", () => {
     expect(res.headers.get("cache-control")).toBe("public, max-age=86400");
   });
 });
+
+describe("links that stopped working", () => {
+  beforeEach(async () => {
+    await prisma.siteMove.deleteMany();
+  });
+
+  const putManga = (id: string, body: unknown) =>
+    libraryRoutes.request(`/mangas/${id}`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  const historyOf = async (id: string) =>
+    mangaHistorySchema.parse(
+      await (await libraryRoutes.request(`/mangas/${id}/history`)).json(),
+    );
+
+  const cardOf = async (id: string) => {
+    const res = await libraryRoutes.request("/library");
+    const entry = libraryResponseSchema
+      .parse(await res.json())
+      .find((candidate) => candidate.id === id);
+    if (entry === undefined) {
+      throw new Error(`no card for ${id}`);
+    }
+    return entry;
+  };
+
+  it("resumes at a link set by hand, without stamping the synced manga", async () => {
+    const manga = await seedManga("secta", "Secta", [
+      {
+        label: "Cap. 190",
+        number: 190,
+        domain: "olympus.example",
+        readAt: "2026-12-06T10:00:00.000Z",
+      },
+    ]);
+    const fixed = "https://olympus.example/series/secta-20261213/capitulo/190";
+
+    const res = await putManga(manga.id, { resumeUrl: fixed });
+    expect(res.status).toBe(200);
+
+    const stored = await prisma.manga.findUniqueOrThrow({
+      where: { id: manga.id },
+    });
+    expect(stored.updatedAt).toEqual(manga.updatedAt);
+    expect((await cardOf(manga.id)).lastSourceUrl).toBe(fixed);
+    const history = await historyOf(manga.id);
+    expect(history.resume).toEqual({ url: fixed, setByHand: true });
+    // The reading itself is still recorded as it happened.
+    expect(history.events[0]?.sourceUrl).toBe("https://olympus.example/secta");
+  });
+
+  it("lets the next chapter read take over from the link set by hand", async () => {
+    const manga = await seedManga("secta", "Secta", [
+      {
+        label: "Cap. 190",
+        number: 190,
+        domain: "olympus.example",
+        readAt: "2026-12-06T10:00:00.000Z",
+      },
+    ]);
+    await putManga(manga.id, { resumeUrl: "https://olympus.example/fixed" });
+    await prisma.readingEvent.create({
+      data: {
+        mangaId: manga.id,
+        chapterLabel: "Cap. 191",
+        chapterNumber: 191,
+        sourceUrl: "https://olympus.example/secta/191",
+        sourceDomain: "olympus.example",
+        readAt: new Date(Date.now() + 60_000),
+      },
+    });
+
+    expect((await cardOf(manga.id)).lastSourceUrl).toBe(
+      "https://olympus.example/secta/191",
+    );
+    expect((await historyOf(manga.id)).resume?.setByHand).toBe(false);
+  });
+
+  it("clears a link set by hand with null, and refuses one that is not web", async () => {
+    const manga = await seedManga("secta", "Secta", [
+      {
+        label: "Cap. 1",
+        number: 1,
+        domain: "olympus.example",
+        readAt: "2026-12-06T10:00:00.000Z",
+      },
+    ]);
+    await putManga(manga.id, { resumeUrl: "https://olympus.example/fixed" });
+    expect((await putManga(manga.id, { resumeUrl: null })).status).toBe(200);
+    expect((await historyOf(manga.id)).resume).toEqual({
+      url: "https://olympus.example/secta",
+      setByHand: false,
+    });
+
+    const refused = await putManga(manga.id, {
+      resumeUrl: "javascript:alert(1)",
+    });
+    expect(refused.status).toBe(400);
+  });
+
+  it("lists every site the series was read on, with its latest chapter", async () => {
+    const manga = await seedManga("secta", "Secta", [
+      {
+        label: "Cap. 36",
+        number: 36,
+        domain: "lector.example",
+        readAt: "2026-11-01T10:00:00.000Z",
+      },
+      {
+        label: "Cap. 189",
+        number: 189,
+        domain: "olympus.example",
+        readAt: "2026-12-01T10:00:00.000Z",
+      },
+      {
+        label: "Cap. 190",
+        number: 190,
+        domain: "olympus.example",
+        readAt: "2026-12-06T10:00:00.000Z",
+      },
+    ]);
+
+    const { sources } = await historyOf(manga.id);
+    expect(
+      sources.map((source) => [source.domain, source.chapterLabel]),
+    ).toEqual([
+      ["olympus.example", "Cap. 190"],
+      ["lector.example", "Cap. 36"],
+    ]);
+  });
+
+  it("serves the links of a site that moved on its new host", async () => {
+    const manga = await seedManga("secta", "Secta", [
+      {
+        label: "Cap. 190",
+        number: 190,
+        domain: "old.example",
+        readAt: "2026-12-06T10:00:00.000Z",
+      },
+    ]);
+    await prisma.siteMove.create({
+      data: { fromHost: "old.example", toHost: "new.example" },
+    });
+
+    expect((await cardOf(manga.id)).lastSourceUrl).toBe(
+      "https://new.example/secta",
+    );
+    const history = await historyOf(manga.id);
+    expect(history.events[0]?.sourceUrl).toBe("https://new.example/secta");
+    // Read there, even though it is served elsewhere now.
+    expect(history.events[0]?.sourceDomain).toBe("old.example");
+    expect(history.sources[0]).toMatchObject({
+      domain: "old.example",
+      url: "https://new.example/secta",
+    });
+  });
+});
