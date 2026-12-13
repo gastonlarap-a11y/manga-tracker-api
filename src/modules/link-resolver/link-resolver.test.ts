@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { join } from "node:path";
 import { prisma } from "../../db/client";
 import {
   agentCommand,
@@ -183,7 +184,8 @@ describe("agent commands", () => {
       "read-only",
     ]);
     expect(argv).toContain('web_search="live"');
-    expect(outputFile).toBe("/tmp/w/answer.json");
+    // join, as the code does: a backslash on Windows.
+    expect(outputFile).toBe(join("/tmp/w", "answer.json"));
   });
 
   it("reads each agent's answer where it leaves it", () => {
