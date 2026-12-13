@@ -1,14 +1,20 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { join } from "node:path";
 import { prisma } from "../../db/client";
+import { linkResolverRoutes } from "./link-resolver.routes";
 import {
   AgentTimeout,
   agentCommand,
   buildPrompt,
+  DEFAULT_RESOLVER_SETTINGS,
+  getResolverSettings,
   type InstalledAgent,
   parseAnswer,
+  preferredAgent,
   type ResolverDeps,
+  type ResolverSettings,
   resolveLink,
+  saveResolverSettings,
   seriesBrief,
 } from "./link-resolver.service";
 
@@ -59,6 +65,7 @@ function deps(
 beforeEach(async () => {
   await prisma.manga.deleteMany();
   await prisma.siteMove.deleteMany();
+  await prisma.linkResolverSettings.deleteMany();
 });
 
 describe("resolveLink", () => {
@@ -281,5 +288,109 @@ describe("agent commands", () => {
       "Do not answer with any of these hosts, nor with the same site under another domain: a.example, b.example, a.moved",
     );
     expect(elsewhere).toContain("already reads on: lector.example");
+  });
+});
+
+const TUNED: ResolverSettings = {
+  agent: "codex",
+  claude: { model: "opus", effort: "high" },
+  codex: { model: "gpt-6.2-sol", effort: "low" },
+};
+
+describe("model and effort", () => {
+  it("passes nothing when the agent's own configuration decides", () => {
+    const { argv } = agentCommand(claude, "/tmp/w");
+    expect(argv).not.toContain("--model");
+    expect(argv).not.toContain("--effort");
+    const codexArgv = agentCommand(codex, "/tmp/w").argv;
+    expect(codexArgv).not.toContain("--model");
+    expect(codexArgv.join(" ")).not.toContain("model_reasoning_effort");
+  });
+
+  it("gives Claude Code its model and effort as flags", () => {
+    const { argv } = agentCommand(claude, "/tmp/w", TUNED.claude);
+    expect(argv[argv.indexOf("--model") + 1]).toBe("opus");
+    expect(argv[argv.indexOf("--effort") + 1]).toBe("high");
+    expect(argv[0]).toBe("/bin/claude");
+  });
+
+  it("gives Codex its model, and its effort as the documented key", () => {
+    const { argv } = agentCommand(codex, "/tmp/w", TUNED.codex);
+    expect(argv[argv.indexOf("--model") + 1]).toBe("gpt-6.2-sol");
+    expect(argv).toContain('model_reasoning_effort="low"');
+    // The prompt still comes last, on stdin.
+    expect(argv.at(-1)).toBe("-");
+  });
+
+  it("runs a search with what was saved for the agent it uses", async () => {
+    await saveResolverSettings(TUNED);
+    const manga = await seedSecta();
+    const { fake, seen } = deps(
+      { url: null, chapterLabel: null, note: "No está" },
+      { status: "ok", finalUrl: NEW_URL, text: "" },
+    );
+
+    await resolveLink(manga.id, "claude", "same-site", fake);
+
+    expect(seen[0]?.argv).toContain("opus");
+    expect(seen[0]?.argv).not.toContain("gpt-6.2-sol");
+  });
+});
+
+describe("resolver settings", () => {
+  it("are each agent's own configuration until saved", async () => {
+    expect(await getResolverSettings()).toEqual(DEFAULT_RESOLVER_SETTINGS);
+    await saveResolverSettings(TUNED);
+    expect(await getResolverSettings()).toEqual(TUNED);
+  });
+
+  it("read a stored value the form could not send as the default", async () => {
+    await prisma.linkResolverSettings.create({
+      data: {
+        id: 1,
+        agent: "gemini",
+        claudeModel: "--dangerously-skip-permissions",
+        claudeEffort: "ultra",
+      },
+    });
+    expect(await getResolverSettings()).toEqual(DEFAULT_RESOLVER_SETTINGS);
+  });
+
+  it("start a search with the chosen agent only while it is installed", () => {
+    expect(preferredAgent([claude, codex], TUNED)).toBe("codex");
+    expect(preferredAgent([claude], TUNED)).toBeNull();
+    expect(
+      preferredAgent([claude, codex], DEFAULT_RESOLVER_SETTINGS),
+    ).toBeNull();
+  });
+
+  it("are saved and read back through the API", async () => {
+    const put = await linkResolverRoutes.request("/link-resolver/settings", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(TUNED),
+    });
+    expect(put.status).toBe(200);
+    const got = await linkResolverRoutes.request("/link-resolver/settings");
+    expect(await got.json()).toEqual(TUNED);
+  });
+
+  it("refuse a model that would read as a flag, and an effort not offered", async () => {
+    for (const claudeTuning of [
+      { model: "--dangerously-skip-permissions", effort: null },
+      { model: "opus", effort: "max" },
+      { model: "two words", effort: null },
+    ]) {
+      const response = await linkResolverRoutes.request(
+        "/link-resolver/settings",
+        {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ...TUNED, claude: claudeTuning }),
+        },
+      );
+      expect(response.status).toBe(400);
+    }
+    expect(await getResolverSettings()).toEqual(DEFAULT_RESOLVER_SETTINGS);
   });
 });

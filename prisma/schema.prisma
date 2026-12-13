@@ -267,3 +267,18 @@ model SiteMove {
   toHost    String?
   decidedAt DateTime @default(now())
 }
+
+/// Which installed AI agent looks a broken link up, and with which model and
+/// effort. One row, absent until the person saves the form: a null is "what
+/// the agent's own configuration says" (~/.claude/settings.json,
+/// ~/.codex/config.toml), which is how every search before this ran. Local to
+/// this machine and never synced: the agents installed are this machine's.
+model LinkResolverSettings {
+  id           Int      @id
+  agent        String?
+  claudeModel  String?
+  claudeEffort String?
+  codexModel   String?
+  codexEffort  String?
+  updatedAt    DateTime @default(now())
+}

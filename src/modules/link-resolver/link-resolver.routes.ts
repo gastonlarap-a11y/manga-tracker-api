@@ -3,15 +3,72 @@ import { defaultHook, errorSchema } from "../../lib/http";
 import {
   AGENT_NAMES,
   AGENT_TIMEOUT_MS,
+  EFFORTS,
   findAgents,
+  getResolverSettings,
+  MODEL_PATTERN,
+  preferredAgent,
   ResolverError,
   resolveLink,
   SCOPES,
+  saveResolverSettings,
 } from "./link-resolver.service";
 
 export const agentsSchema = z
-  .object({ agents: z.array(z.object({ name: z.enum(AGENT_NAMES) })) })
+  .object({
+    agents: z.array(z.object({ name: z.enum(AGENT_NAMES) })),
+    // The agent the settings start a search with, when it is installed;
+    // null leaves the first one.
+    preferred: z.enum(AGENT_NAMES).nullable(),
+  })
   .openapi("LinkResolverAgents");
+
+const agentTuningSchema = z
+  .object({
+    // Null: the agent's own configuration decides.
+    model: z.string().regex(MODEL_PATTERN).nullable(),
+    effort: z.enum(EFFORTS).nullable(),
+  })
+  .openapi("AgentTuning");
+
+export const resolverSettingsSchema = z
+  .object({
+    agent: z.enum(AGENT_NAMES).nullable(),
+    claude: agentTuningSchema,
+    codex: agentTuningSchema,
+  })
+  .openapi("LinkResolverSettings");
+
+const getSettingsRoute = createRoute({
+  method: "get",
+  path: "/link-resolver/settings",
+  tags: ["link-resolver"],
+  responses: {
+    200: {
+      description:
+        "Which agent a search starts with, and each agent's model and effort. Local to this machine",
+      content: { "application/json": { schema: resolverSettingsSchema } },
+    },
+  },
+});
+
+const putSettingsRoute = createRoute({
+  method: "put",
+  path: "/link-resolver/settings",
+  tags: ["link-resolver"],
+  request: {
+    body: {
+      required: true,
+      content: { "application/json": { schema: resolverSettingsSchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: "The settings, saved",
+      content: { "application/json": { schema: resolverSettingsSchema } },
+    },
+  },
+});
 
 export const resolveOutcomeSchema = z
   .discriminatedUnion("status", [
@@ -113,11 +170,24 @@ function isIdleTimeoutSetter(env: unknown): env is IdleTimeoutSetter {
 }
 
 export const linkResolverRoutes = new OpenAPIHono({ defaultHook })
-  .openapi(agentsRoute, async (c) =>
-    c.json(
-      { agents: (await findAgents()).map((agent) => ({ name: agent.name })) },
+  .openapi(agentsRoute, async (c) => {
+    const [agents, settings] = await Promise.all([
+      findAgents(),
+      getResolverSettings(),
+    ]);
+    return c.json(
+      {
+        agents: agents.map((agent) => ({ name: agent.name })),
+        preferred: preferredAgent(agents, settings),
+      },
       200,
-    ),
+    );
+  })
+  .openapi(getSettingsRoute, async (c) =>
+    c.json(await getResolverSettings(), 200),
+  )
+  .openapi(putSettingsRoute, async (c) =>
+    c.json(await saveResolverSettings(c.req.valid("json")), 200),
   )
   .openapi(resolveRoute, async (c) => {
     const { id } = c.req.valid("param");
