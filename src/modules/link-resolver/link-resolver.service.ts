@@ -4,13 +4,14 @@ import { join } from "node:path";
 import { z } from "@hono/zod-openapi";
 import { prisma } from "../../db/client";
 import { refreshProjection } from "../../db/library-projection";
+import { loadSiteMoves } from "../../db/site-moves";
 import {
   isPublicHttpsUrl,
   namesChapter,
   namesSeries,
 } from "../../lib/link-check";
 import { parseChapterNumber } from "../../lib/normalize";
-import { siteHost } from "../../lib/site-moves";
+import { finalHost, hostOf, siteHost } from "../../lib/site-moves";
 
 /**
  * Finding where a chapter is now, with an AI agent already installed on this
@@ -34,8 +35,12 @@ export interface InstalledAgent {
   path: string;
 }
 
-/** How long an agent may search before it is stopped. */
-export const AGENT_TIMEOUT_MS = 90_000;
+/**
+ * How long an agent may search before it is stopped. Measured on 2026-12-13
+ * with Claude Code: 52 s on one site, 72 s and past 90 s looking across sites.
+ * The route lifts the server's idle timeout past this for its request.
+ */
+export const AGENT_TIMEOUT_MS = 240_000;
 /** How long the proposed page may take to answer. */
 const CHECK_TIMEOUT_MS = 10_000;
 /** Enough of a page to find a title and a chapter in it. */
@@ -123,6 +128,14 @@ export interface SeriesBrief {
   recentUrls: string[];
   /** Every site it was read on, newest first. */
   hosts: string[];
+  /**
+   * The hosts a search on another site must not answer with: every site it
+   * was read on and the hosts those moved to. Another domain of the same site
+   * that nobody recorded yet cannot be known, so the prompt asks for that too.
+   */
+  avoidHosts: string[];
+  /** The other sites this person reads on, the most read first. */
+  elsewhere: string[];
 }
 
 export function buildPrompt(brief: SeriesBrief, scope: Scope): string {
@@ -134,8 +147,13 @@ export function buildPrompt(brief: SeriesBrief, scope: Scope): string {
           "The site may have changed its URLs (for example a date stamp in the series slug that changes with every chapter) or moved to a new domain; follow it there.",
         ]
       : [
-          "The site it was read on may have closed. Find this same chapter, in Spanish, on another reading site that is up today.",
-          `Prefer the sites already used: ${brief.hosts.join(", ") || "none"}.`,
+          "The site it was read on may have closed for good, or block readers. Find this same chapter, in Spanish, on a DIFFERENT reading site that is up today.",
+          `Do not answer with any of these hosts, nor with the same site under another domain: ${brief.avoidHosts.join(", ")}.`,
+          ...(brief.elsewhere.length > 0
+            ? [
+                `Look first on the sites this person already reads on: ${brief.elsewhere.join(", ")}. Any other site is fine too.`,
+              ]
+            : []),
         ];
   return [
     "You look up where a manga chapter can be read today. Answer only with the JSON asked for.",
@@ -234,6 +252,15 @@ export function parseAnswer(
 }
 
 /** Runs a command with the prompt on stdin; what it printed, or a failure. */
+/** The agent ran out of time: a search worth retrying, not a failure. */
+export class AgentTimeout extends Error {
+  constructor() {
+    super(
+      `The agent searched for ${AGENT_TIMEOUT_MS / 1000} s without an answer`,
+    );
+  }
+}
+
 export type AgentRunner = (
   command: AgentCommand,
   prompt: string,
@@ -241,6 +268,7 @@ export type AgentRunner = (
 ) => Promise<{ stdout: string; outputFile: string | null }>;
 
 export const runAgent: AgentRunner = async (command, prompt, workDir) => {
+  const started = performance.now();
   const child = Bun.spawn(command.argv, {
     cwd: workDir,
     stdin: new Blob([prompt]),
@@ -254,8 +282,12 @@ export const runAgent: AgentRunner = async (command, prompt, workDir) => {
     child.exited,
   ]);
   if (code !== 0) {
-    const reason = child.signalCode !== null ? "timed out" : `exited ${code}`;
-    throw new Error(`The agent ${reason}: ${stderr.trim().slice(0, 300)}`);
+    // Bun stops it with SIGTERM and reports exit code 143, signalCode null
+    // (seen on macOS), so the clock says whether it ran out of time.
+    if (performance.now() - started >= AGENT_TIMEOUT_MS) {
+      throw new AgentTimeout();
+    }
+    throw new Error(`The agent exited ${code}: ${stderr.trim().slice(0, 300)}`);
   }
   let written: string | null = null;
   if (command.outputFile !== undefined) {
@@ -353,7 +385,7 @@ export const defaultDeps: ResolverDeps = {
 export class ResolverError extends Error {
   constructor(
     message: string,
-    readonly kind: "not-found" | "no-agent" | "busy" | "failed",
+    readonly kind: "not-found" | "no-agent" | "busy" | "failed" | "timeout",
   ) {
     super(message);
   }
@@ -372,7 +404,7 @@ export async function seriesBrief(id: string): Promise<SeriesBrief | null> {
     where: { canonicalId: member.canonicalId },
   });
   const ids = members.map((row) => row.memberId);
-  const [mangas, events] = await Promise.all([
+  const [mangas, events, moves, domains] = await Promise.all([
     prisma.manga.findMany({
       where: { id: { in: ids }, deletedAt: null },
       select: { id: true, canonicalName: true },
@@ -382,12 +414,24 @@ export async function seriesBrief(id: string): Promise<SeriesBrief | null> {
       orderBy: { readAt: "desc" },
       take: 200,
     }),
+    loadSiteMoves(),
+    prisma.readingEvent.groupBy({
+      by: ["sourceDomain"],
+      _count: { _all: true },
+      orderBy: { _count: { sourceDomain: "desc" } },
+    }),
   ]);
   const canonical = mangas.find((manga) => manga.id === member.canonicalId);
   const latest = events[0];
   if (canonical === undefined || latest === undefined) {
     return null;
   }
+  const hosts = [
+    ...new Set(events.map((event) => siteHost(event.sourceDomain))),
+  ];
+  const avoid = new Set(
+    hosts.flatMap((host) => [host, finalHost(host, moves)]),
+  );
   return {
     titles: [
       canonical.canonicalName,
@@ -399,7 +443,15 @@ export async function seriesBrief(id: string): Promise<SeriesBrief | null> {
     chapterNumber:
       latest.chapterNumber ?? parseChapterNumber(latest.chapterLabel),
     recentUrls: [...new Set(events.slice(0, 3).map((e) => e.sourceUrl))],
-    hosts: [...new Set(events.map((event) => siteHost(event.sourceDomain)))],
+    hosts,
+    avoidHosts: [...avoid],
+    elsewhere: [
+      ...new Set(
+        domains
+          .map((row) => finalHost(siteHost(row.sourceDomain), moves))
+          .filter((host) => !avoid.has(host)),
+      ),
+    ].slice(0, 12),
   };
 }
 
@@ -447,10 +499,10 @@ export async function resolveLink(
     } catch (error) {
       throw new ResolverError(
         error instanceof Error ? error.message : String(error),
-        "failed",
+        error instanceof AgentTimeout ? "timeout" : "failed",
       );
     }
-    return await checkAnswer(answer, brief, deps.fetchPage);
+    return await checkAnswer(answer, brief, scope, deps.fetchPage);
   } finally {
     searching = false;
     if (workDir !== null) {
@@ -462,6 +514,7 @@ export async function resolveLink(
 async function checkAnswer(
   answer: AgentAnswer,
   brief: SeriesBrief,
+  scope: Scope,
   fetcher: PageFetcher,
 ): Promise<ResolveOutcome> {
   if (answer.url === null) {
@@ -475,7 +528,27 @@ async function checkAnswer(
       note: answer.note,
     };
   }
+  if (scope === "any-site" && onAvoidedHost(answer.url, brief)) {
+    return {
+      status: "rejected",
+      url: answer.url,
+      reason: "it is on the site that stopped working",
+      note: answer.note,
+    };
+  }
   const page = await fetcher(answer.url);
+  if (
+    page.status !== "missing" &&
+    scope === "any-site" &&
+    onAvoidedHost(page.finalUrl, brief)
+  ) {
+    return {
+      status: "rejected",
+      url: page.finalUrl,
+      reason: "it is on the site that stopped working",
+      note: answer.note,
+    };
+  }
   if (page.status === "missing") {
     return {
       status: "rejected",
@@ -498,4 +571,10 @@ async function checkAnswer(
         namesChapter(text, page.finalUrl, brief.chapterNumber),
     },
   };
+}
+
+/** Whether a link is on one of the hosts a search elsewhere must not use. */
+function onAvoidedHost(url: string, brief: SeriesBrief): boolean {
+  const host = hostOf(url);
+  return host !== null && brief.avoidHosts.includes(host);
 }

@@ -2,6 +2,7 @@ import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { defaultHook, errorSchema } from "../../lib/http";
 import {
   AGENT_NAMES,
+  AGENT_TIMEOUT_MS,
   findAgents,
   ResolverError,
   resolveLink,
@@ -87,11 +88,29 @@ const resolveRoute = createRoute({
       content: { "application/json": { schema: errorSchema } },
     },
     502: {
-      description: "The agent failed, timed out or answered nothing usable",
+      description: "The agent failed or answered nothing usable",
+      content: { "application/json": { schema: errorSchema } },
+    },
+    504: {
+      description: "The agent searched for its whole time without an answer",
       content: { "application/json": { schema: errorSchema } },
     },
   },
 });
+
+/** The Bun server, as Hono receives it in `c.env` when Bun serves the app. */
+interface IdleTimeoutSetter {
+  timeout: (request: Request, seconds: number) => void;
+}
+
+function isIdleTimeoutSetter(env: unknown): env is IdleTimeoutSetter {
+  return (
+    typeof env === "object" &&
+    env !== null &&
+    "timeout" in env &&
+    typeof env.timeout === "function"
+  );
+}
 
 export const linkResolverRoutes = new OpenAPIHono({ defaultHook })
   .openapi(agentsRoute, async (c) =>
@@ -103,6 +122,12 @@ export const linkResolverRoutes = new OpenAPIHono({ defaultHook })
   .openapi(resolveRoute, async (c) => {
     const { id } = c.req.valid("param");
     const { agent, scope } = c.req.valid("json");
+    // The server closes a connection idle for 120 s (src/index.ts); a search
+    // may take longer, so this one request waits past the agent's own limit.
+    // Absent under app.request in tests, where nothing times out.
+    if (isIdleTimeoutSetter(c.env)) {
+      c.env.timeout(c.req.raw, AGENT_TIMEOUT_MS / 1000 + 30);
+    }
     try {
       return c.json(await resolveLink(id, agent, scope), 200);
     } catch (error) {
@@ -115,6 +140,9 @@ export const linkResolverRoutes = new OpenAPIHono({ defaultHook })
       }
       if (error.kind === "failed") {
         return c.json({ error: error.message }, 502);
+      }
+      if (error.kind === "timeout") {
+        return c.json({ error: error.message }, 504);
       }
       return c.json({ error: error.message }, 404);
     }

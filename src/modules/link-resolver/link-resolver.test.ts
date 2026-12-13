@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import { join } from "node:path";
 import { prisma } from "../../db/client";
 import {
+  AgentTimeout,
   agentCommand,
   buildPrompt,
   type InstalledAgent,
@@ -34,6 +35,7 @@ async function seedSecta() {
 
 const NEW_URL =
   "https://olympus.example/series/comic-secta-de-la-montana-20261213-080420183/capitulo/190";
+const OTHER_URL = "https://lector.example/manga/secta-de-la-montana/190";
 
 function deps(
   answer: unknown,
@@ -56,6 +58,7 @@ function deps(
 
 beforeEach(async () => {
   await prisma.manga.deleteMany();
+  await prisma.siteMove.deleteMany();
 });
 
 describe("resolveLink", () => {
@@ -86,12 +89,12 @@ describe("resolveLink", () => {
   it("refuses a page that does not open", async () => {
     const manga = await seedSecta();
     const { fake } = deps(
-      { url: NEW_URL, chapterLabel: null, note: "" },
+      { url: OTHER_URL, chapterLabel: null, note: "" },
       { status: "missing", reason: "the page answered 404" },
     );
     expect(await resolveLink(manga.id, "claude", "any-site", fake)).toEqual({
       status: "rejected",
-      url: NEW_URL,
+      url: OTHER_URL,
       reason: "the page answered 404",
       note: "",
     });
@@ -111,7 +114,7 @@ describe("resolveLink", () => {
   it("flags a page that opens but names another series", async () => {
     const manga = await seedSecta();
     const { fake } = deps(
-      { url: NEW_URL, chapterLabel: "Capítulo 190", note: "" },
+      { url: OTHER_URL, chapterLabel: "Capítulo 190", note: "" },
       {
         status: "ok",
         finalUrl: "https://other.example/x/9",
@@ -137,6 +140,55 @@ describe("resolveLink", () => {
     });
   });
 
+  it("looks elsewhere without the site that broke, wherever it moved", async () => {
+    const manga = await seedSecta();
+    const other = await prisma.manga.create({
+      data: { canonicalName: "Otra", normalizedSlug: "otra" },
+    });
+    await prisma.readingEvent.create({
+      data: {
+        mangaId: other.id,
+        chapterLabel: "Cap. 3",
+        chapterNumber: 3,
+        sourceUrl: "https://www.lector.example/otra/3",
+        sourceDomain: "www.lector.example",
+        readAt: new Date("2026-12-01T10:00:00.000Z"),
+      },
+    });
+    await prisma.siteMove.create({
+      data: { fromHost: "olympus.example", toHost: "olympus.new" },
+    });
+
+    const brief = await seriesBrief(manga.id);
+    expect(brief?.avoidHosts).toEqual(["olympus.example", "olympus.new"]);
+    expect(brief?.elsewhere).toEqual(["lector.example"]);
+  });
+
+  it("refuses an answer elsewhere that lands on the site that broke", async () => {
+    const manga = await seedSecta();
+    const onBroken = deps(
+      { url: NEW_URL, chapterLabel: "Capítulo 190", note: "" },
+      { status: "ok", finalUrl: NEW_URL, text: "Secta de la montaña 190" },
+    );
+    expect(
+      await resolveLink(manga.id, "claude", "any-site", onBroken.fake),
+    ).toMatchObject({
+      status: "rejected",
+      reason: "it is on the site that stopped working",
+    });
+    const redirected = deps(
+      { url: OTHER_URL, chapterLabel: "Capítulo 190", note: "" },
+      { status: "ok", finalUrl: NEW_URL, text: "Secta de la montaña 190" },
+    );
+    expect(
+      await resolveLink(manga.id, "claude", "any-site", redirected.fake),
+    ).toMatchObject({ status: "rejected", url: NEW_URL });
+    // The same site is what a search there is for.
+    expect(
+      await resolveLink(manga.id, "claude", "same-site", onBroken.fake),
+    ).toMatchObject({ status: "found" });
+  });
+
   it("reports an agent that is not installed, or that fails", async () => {
     const manga = await seedSecta();
     const { fake } = deps({}, { status: "missing", reason: "" });
@@ -147,10 +199,18 @@ describe("resolveLink", () => {
       resolveLink(manga.id, "claude", "same-site", {
         ...fake,
         run: async () => {
-          throw new Error("The agent timed out");
+          throw new Error("The agent exited 1: boom");
         },
       }),
     ).rejects.toMatchObject({ kind: "failed" });
+    await expect(
+      resolveLink(manga.id, "claude", "any-site", {
+        ...fake,
+        run: async () => {
+          throw new AgentTimeout();
+        },
+      }),
+    ).rejects.toMatchObject({ kind: "timeout" });
     // The failure released the lock: the next search runs.
     const outcome = await resolveLink(manga.id, "claude", "same-site", {
       ...fake,
@@ -210,10 +270,16 @@ describe("agent commands", () => {
       chapterNumber: 190,
       recentUrls: ["https://a.example/1"],
       hosts: ["a.example", "b.example"],
+      avoidHosts: ["a.example", "b.example", "a.moved"],
+      elsewhere: ["lector.example"],
     };
     expect(buildPrompt(brief, "same-site")).toContain(
       "same site it was read on (a.example)",
     );
-    expect(buildPrompt(brief, "any-site")).toContain("a.example, b.example");
+    const elsewhere = buildPrompt(brief, "any-site");
+    expect(elsewhere).toContain(
+      "Do not answer with any of these hosts, nor with the same site under another domain: a.example, b.example, a.moved",
+    );
+    expect(elsewhere).toContain("already reads on: lector.example");
   });
 });
