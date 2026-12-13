@@ -9,6 +9,7 @@ paths:
   - "src/modules/adapters/**"
   - "src/modules/events/**"
 ---
+
 <!-- origin: 2026-12-02 — moved verbatim from AGENTS.md (each bullet records a failure already hit)
      review-by: 2027-06-01 — re-test with the rule removed; retire if not needed -->
 
@@ -55,4 +56,8 @@ paths:
   never the bare brand, and nothing is lost — the challenge clears and the page reports again.
 - Within one site, `ReadingEvent.seriesKey` (host + path of the series page, derived by the
   server from the extension's `seriesUrl`) outranks the title: a site that reformats its
-  `<title>` cannot split a series it already tracks into a second manga.
+  `<title>` cannot split a series it already tracks into a second manga. A publication stamp
+  closing a path segment (`-YYYYMMDD-HHMMSSmmm`) is dropped from the key on every site, since
+  some sites restamp the series slug with each chapter — measured on 241 series and 7 846
+  readings: 38 keys changed, none shared. `manga-tracker-mobile` ports `seriesKeyFromUrl`
+  (`mt_core/lib/src/slug.dart`): a change here is made there too.

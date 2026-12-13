@@ -4,6 +4,7 @@ paths:
   - "test-setup.ts"
   - "prisma/schema.prisma"
 ---
+
 <!-- origin: 2026-12-02 — moved verbatim from AGENTS.md (each bullet records a failure already hit)
      review-by: 2027-06-01 — re-test with the rule removed; retire if not needed -->
 
@@ -39,6 +40,11 @@ paths:
     `upsertMangas` replaces the whole document, so a **new document field** is lost the same
     way to any release older than it; the phone (`manga-tracker-mobile`) never writes manga
     documents and reads an unknown status as reading.
+- **Some state is this machine's and never travels**: `ExtensionSettings`, `SiteMove`, and
+  `Manga.resumeUrl`/`resumeUrlAt`. None is in `sync.mapper.ts`, and the pull only writes the
+  mapper's fields, so a peer's document leaves them alone. Setting only `resumeUrl` does not
+  stamp `updatedAt`: it would push the manga for nothing and win a last-write-wins race it has
+  no part in.
 - Known limitation: last-write-wins compares wall clocks across machines. Safe for one person on
   NTP-synced Macs who is not editing the same manga in two places at once.
 - `test-setup.ts` deletes `MONGODB_URL` before anything imports `config.ts`. The suite must be

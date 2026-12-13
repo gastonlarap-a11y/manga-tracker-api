@@ -85,6 +85,28 @@ export interface CanonicalRow {
   coverVersion: number;
   status: string;
   tags: string;
+  resumeUrl: string | null;
+  resumeUrlAt: Date | null;
+}
+
+/**
+ * Where a card resumes: a link set by hand while it is newer than the latest
+ * reading, that reading's link otherwise. The next chapter read takes over by
+ * itself, so a corrected link never has to be cleared.
+ */
+export function resumeUrlOf(
+  canonical: Pick<CanonicalRow, "resumeUrl" | "resumeUrlAt">,
+  latest: Pick<ProjectedEvent, "sourceUrl" | "readAt"> | null,
+): { url: string; setByHand: boolean } | null {
+  if (
+    canonical.resumeUrl !== null &&
+    canonical.resumeUrlAt !== null &&
+    (latest === null ||
+      canonical.resumeUrlAt.getTime() > latest.readAt.getTime())
+  ) {
+    return { url: canonical.resumeUrl, setByHand: true };
+  }
+  return latest === null ? null : { url: latest.sourceUrl, setByHand: false };
 }
 
 /**
@@ -126,7 +148,7 @@ export function projectEntry(
     reachedLabel: reached?.label ?? null,
     lastReadAt: latest?.readAt ?? NEVER_READ,
     lastChapterLabel: latest?.chapterLabel ?? null,
-    lastSourceUrl: latest?.sourceUrl ?? null,
+    lastSourceUrl: resumeUrlOf(canonical, latest)?.url ?? null,
     readCount: new Set(events.map(chapterKey)).size,
     sourceDomains: JSON.stringify([
       ...new Set(events.map((event) => event.sourceDomain)),
@@ -263,6 +285,8 @@ async function writeBatch(
         coverVersion: true,
         status: true,
         tags: true,
+        resumeUrl: true,
+        resumeUrlAt: true,
       },
     }),
     storedCoverIds(canonicalIds),

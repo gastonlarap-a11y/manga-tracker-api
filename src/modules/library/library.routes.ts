@@ -64,6 +64,18 @@ export const historyEventSchema = readingEventSchema
   })
   .openapi("HistoryEvent");
 
+export const seriesSourceSchema = z
+  .object({
+    // The site as it was read, even when it has moved since.
+    domain: z.string(),
+    // Its latest chapter's link, on the host the site moved to if it moved.
+    url: z.string(),
+    chapterLabel: z.string(),
+    chapterNumber: z.number().nullable(),
+    readAt: z.iso.datetime(),
+  })
+  .openapi("SeriesSource");
+
 export const mangaHistorySchema = z
   .object({
     manga: mangaSchema,
@@ -71,6 +83,11 @@ export const mangaHistorySchema = z
     // can be detached again with POST /duplicates/unmerge.
     aliases: z.array(mangaSchema),
     events: z.array(historyEventSchema),
+    // Where to resume: a link set by hand while it is newer than the latest
+    // reading, that reading's link otherwise. Null for a card never read.
+    resume: z.object({ url: z.string(), setByHand: z.boolean() }).nullable(),
+    // Every site the series was read on, the most recently read first.
+    sources: z.array(seriesSourceSchema),
   })
   .openapi("MangaHistory");
 
@@ -187,13 +204,22 @@ const updateMangaBodySchema = z
     tags: z.array(z.string().trim().min(1)).optional(),
     // string = set a manual cover; null = clear it (the next reading refills)
     coverUrl: z.url().nullable().optional(),
+    // string = resume here, for a last chapter whose link stopped working;
+    // null = go back to the latest reading's link. The next reading replaces
+    // it anyway. Local to this machine.
+    resumeUrl: z
+      .url({ protocol: /^https?$/ })
+      .max(2048)
+      .nullable()
+      .optional(),
   })
   .refine(
     (body) =>
       body.canonicalName !== undefined ||
       body.status !== undefined ||
       body.tags !== undefined ||
-      body.coverUrl !== undefined,
+      body.coverUrl !== undefined ||
+      body.resumeUrl !== undefined,
     { message: "At least one field must be provided" },
   )
   .openapi("UpdateMangaBody");
@@ -485,6 +511,11 @@ export const libraryRoutes = new OpenAPIHono({ defaultHook })
         events: history.events.map((event) => ({
           ...toEventDto(event),
           alsoReadOn: event.alsoReadOn,
+        })),
+        resume: history.resume,
+        sources: history.sources.map((source) => ({
+          ...source,
+          readAt: source.readAt.toISOString(),
         })),
       },
       200,
