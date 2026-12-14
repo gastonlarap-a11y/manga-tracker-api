@@ -242,6 +242,7 @@ export function buildPrompt(brief: SeriesBrief, scope: Scope): string {
       ? [
           `Find the CURRENT address of this chapter on the same site it was read on (${brief.hosts[0] ?? "unknown"}).`,
           "The site may have changed its URLs (for example a date stamp in the series slug that changes with every chapter) or moved to a new domain; follow it there.",
+          "The site's own pages list the series under its current address: open its home page, its latest updates, its catalog or its search, and look for this series there.",
         ]
       : [
           "The site it was read on may have closed for good, or block readers. Find this same chapter, in Spanish, on a DIFFERENT reading site that is up today.",
@@ -562,6 +563,95 @@ export async function seriesBrief(id: string): Promise<SeriesBrief | null> {
   };
 }
 
+/**
+ * A path segment that ends in a stamp: digit groups a site changes on the
+ * series' address when it publishes a chapter, which kills every older link
+ * (`comic-secta-de-la-montana-20261206-080442117`).
+ */
+const STAMPED_SEGMENT = /^(.*[a-z].*?)-(\d{4,}(?:-\d{4,})*)$/i;
+
+/**
+ * Whether two slugs name the same series: equal, or one is the other with
+ * words in front ("comic-" + slug). The shorter one keeps at least three
+ * words, so a single common word never matches a whole series.
+ */
+function sameSeriesSlug(a: string, b: string): boolean {
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  return (
+    short.split("-").length >= 3 &&
+    (short === long || long.endsWith(`-${short}`))
+  );
+}
+
+/**
+ * The chapter's new address on a site that restamps its series' addresses,
+ * read off the site's home page: a series that just got a chapter — the
+ * moment its stamp changed — is listed there under its new address. Free and
+ * instant, so it is tried before an agent; it reads the URL's shape only, no
+ * rule for any one site. Null when the link has no stamp, the home page does
+ * not list the series, or the page found does not name the chapter.
+ */
+export async function findRestampedLink(
+  brief: SeriesBrief,
+  fetcher: PageFetcher,
+): Promise<{ url: string; text: string } | null> {
+  const latest = brief.recentUrls[0];
+  if (latest === undefined) {
+    return null;
+  }
+  let old: URL;
+  try {
+    old = new URL(latest);
+  } catch {
+    return null;
+  }
+  const segments = old.pathname.split("/");
+  const index = segments.findLastIndex((part) => STAMPED_SEGMENT.test(part));
+  const match = STAMPED_SEGMENT.exec(segments[index] ?? "");
+  const [, stem, stamp] = match ?? [];
+  if (stem === undefined || stamp === undefined) {
+    return null;
+  }
+  const home = await fetcher(old.origin);
+  if (home.status !== "ok") {
+    return null;
+  }
+  // Every stamped slug on the page, in a link or in the data a script renders
+  // the page from, which may drop a prefix of the address ("comic-").
+  const listed =
+    /(?<![a-z0-9-])([a-z0-9]+(?:-[a-z0-9]+)*?)-(\d{4,}(?:-\d{4,})*)(?![\w-])/gi;
+  const stamps = new Set<string>();
+  for (const [, slug, found] of home.text.matchAll(listed)) {
+    if (
+      slug !== undefined &&
+      found !== undefined &&
+      found !== stamp &&
+      sameSeriesSlug(stem.toLowerCase(), slug.toLowerCase())
+    ) {
+      stamps.add(found);
+    }
+  }
+  for (const found of stamps) {
+    const parts = segments.with(index, `${stem}-${found}`);
+    const candidate = new URL(parts.join("/"), new URL(home.finalUrl).origin);
+    candidate.search = old.search;
+    const page = await fetcher(candidate.href);
+    // The page itself must name them: the address was built here, from the
+    // old one, so it would vouch for anything.
+    if (
+      page.status === "ok" &&
+      brief.chapterNumber !== null &&
+      namesSeries(page.text, "", brief.titles) &&
+      namesChapter(page.text, "", brief.chapterNumber)
+    ) {
+      // The address on the site's own domain, which keeps redirecting to
+      // wherever it serves from, rather than the mirror of the day.
+      return { url: candidate.href, text: page.text };
+    }
+  }
+  return null;
+}
+
 let searching = false;
 
 /**
@@ -588,6 +678,18 @@ export async function resolveLink(
     const agent = (await deps.findAgents()).find((a) => a.name === agentName);
     if (agent === undefined) {
       throw new ResolverError(`${agentName} is not installed`, "no-agent");
+    }
+    if (scope === "same-site") {
+      const restamped = await findRestampedLink(brief, deps.fetchPage);
+      if (restamped !== null) {
+        return {
+          status: "found",
+          url: restamped.url,
+          chapterLabel: brief.chapterLabel,
+          note: "El sitio cambió la dirección de la serie; la nueva estaba en su portada, sin usar la IA.",
+          checks: { reachable: "ok", series: true, chapter: true },
+        };
+      }
     }
     workDir = await mkdtemp(join(tmpdir(), "manga-tracker-link-"));
     await writeFile(
