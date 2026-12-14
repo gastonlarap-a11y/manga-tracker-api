@@ -232,6 +232,134 @@ describe("resolveLink", () => {
   });
 });
 
+describe("a restamped address", () => {
+  const HOME =
+    '<a href="/series/comic-secta-de-la-montana-20261213-080420183">Secta de la montaña</a>';
+  const CHAPTER = "<title>Capítulo 190 de Secta de la montaña</title>";
+
+  /** A site whose pages are the given texts, by URL; anything else is gone. */
+  function site(pages: Record<string, string>) {
+    const asked: string[] = [];
+    const fetchPage: ResolverDeps["fetchPage"] = async (url) => {
+      asked.push(url);
+      const text = pages[url];
+      return text === undefined
+        ? { status: "missing", reason: "the page answered 404" }
+        : { status: "ok", finalUrl: url, text };
+    };
+    return { fetchPage, asked };
+  }
+
+  it("is read off the site's home page, without running the agent", async () => {
+    const manga = await seedSecta();
+    const { fake, seen } = deps({}, { status: "missing", reason: "" });
+    const { fetchPage, asked } = site({
+      "https://olympus.example": HOME,
+      [NEW_URL]: CHAPTER,
+    });
+    expect(
+      await resolveLink(manga.id, "claude", "same-site", {
+        ...fake,
+        fetchPage,
+      }),
+    ).toEqual({
+      status: "found",
+      url: NEW_URL,
+      chapterLabel: "Capítulo 190",
+      note: expect.stringContaining("sin usar la IA"),
+      checks: { reachable: "ok", series: true, chapter: true },
+    });
+    expect(seen).toHaveLength(0);
+    expect(asked).toEqual(["https://olympus.example", NEW_URL]);
+  });
+
+  it("is found in the data a script renders the home page from", async () => {
+    const manga = await prisma.manga.create({
+      data: {
+        canonicalName: "Jugador 10000 años después",
+        normalizedSlug: "j",
+      },
+    });
+    await prisma.readingEvent.create({
+      data: {
+        mangaId: manga.id,
+        chapterLabel: "Cap. 12",
+        chapterNumber: 12,
+        sourceUrl:
+          "https://olympus.example/series/comic-jugador-10000-anos-despues-20261101-080000001/capitulo/12",
+        sourceDomain: "olympus.example",
+        readAt: new Date("2026-12-01T10:00:00.000Z"),
+      },
+    });
+    const moved =
+      "https://olympus.example/series/comic-jugador-10000-anos-despues-20261213-080418529/capitulo/12";
+    const { fake, seen } = deps({}, { status: "missing", reason: "" });
+    const { fetchPage } = site({
+      // No link, no "comic-" prefix, beside another series' slug.
+      "https://olympus.example":
+        '["anos-despues-20261212-000000001","jugador-10000-anos-despues-20261213-080418529"]',
+      [moved]: "<title>Capítulo 12 de Jugador 10000 años después</title>",
+    });
+    expect(
+      await resolveLink(manga.id, "claude", "same-site", {
+        ...fake,
+        fetchPage,
+      }),
+    ).toMatchObject({ status: "found", url: moved });
+    expect(seen).toHaveLength(0);
+  });
+
+  it("is left to the agent when the page found is not the chapter", async () => {
+    const manga = await seedSecta();
+    const { fake, seen } = deps(
+      { url: null, chapterLabel: null, note: "nada" },
+      { status: "missing", reason: "" },
+    );
+    const { fetchPage } = site({
+      "https://olympus.example": HOME,
+      [NEW_URL]: "<title>Secta de la montaña</title>",
+    });
+    expect(
+      await resolveLink(manga.id, "claude", "same-site", {
+        ...fake,
+        fetchPage,
+      }),
+    ).toMatchObject({ status: "not-found" });
+    expect(seen).toHaveLength(1);
+  });
+
+  it("is not looked for on another site, nor for a link with no stamp", async () => {
+    const stamped = await seedSecta();
+    const { fake, seen } = deps(
+      { url: null, chapterLabel: null, note: "nada" },
+      { status: "missing", reason: "" },
+    );
+    const { fetchPage, asked } = site({
+      "https://olympus.example": HOME,
+      [NEW_URL]: CHAPTER,
+    });
+    await resolveLink(stamped.id, "claude", "any-site", { ...fake, fetchPage });
+    expect(asked).toEqual([]);
+
+    const plain = await prisma.manga.create({
+      data: { canonicalName: "Greenskin", normalizedSlug: "greenskin" },
+    });
+    await prisma.readingEvent.create({
+      data: {
+        mangaId: plain.id,
+        chapterLabel: "Cap. 8",
+        chapterNumber: 8,
+        sourceUrl: "https://lector.example/manhwa/greenskin/leer/8",
+        sourceDomain: "lector.example",
+        readAt: new Date("2026-12-13T02:00:00.000Z"),
+      },
+    });
+    await resolveLink(plain.id, "claude", "same-site", { ...fake, fetchPage });
+    expect(asked).toEqual([]);
+    expect(seen).toHaveLength(2);
+  });
+});
+
 describe("agent commands", () => {
   it("gives Claude Code the two web tools and nothing else", () => {
     const { argv, outputFile } = agentCommand(claude, "/tmp/w");

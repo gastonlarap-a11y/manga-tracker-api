@@ -35,6 +35,16 @@ paths:
   through the route, which found it on another site under another title. The agent may take
   `AGENT_TIMEOUT_MS` (240 s) and the route lifts Bun's 120 s idle timeout for its request
   (`server.timeout`); running out of time is a 504, not a failure.
+- **A restamped address is looked up first, without the agent** (`findRestampedLink`, same
+  site only). Some sites change a stamp at the end of the series' slug with every chapter
+  (`…-20261109-080421578` → `…-20261213-080418529`), which kills every older link while the
+  site itself is up. The series that just got a chapter is on the site's home page, in a link
+  or in the data a script renders it from (Olympus: no "comic-" prefix), so the API reads that
+  page, rebuilds the address with the new stamp on the site's own domain (it redirects to the
+  mirror of the day), and offers it only if the page itself names the series and the chapter —
+  the address was built here, so it vouches for nothing. Free and instant; and the server's
+  fetch reads Olympus, which answers the agent's 403. It reads the URL's shape only: no
+  site-specific rule. Nothing found leaves the search to the agent, as before.
 - **Model and effort are the person's, per agent** (`LinkResolverSettings`, `GET`/`PUT
   /api/link-resolver/settings`, set on the dashboard's `/extension`): null leaves the agent's
   own configuration, as before. The model is any name matching `MODEL_PATTERN` — never a fixed
