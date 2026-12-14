@@ -1431,6 +1431,37 @@ describe("links that stopped working", () => {
     expect(history.events[0]?.sourceUrl).toBe("https://olympus.example/secta");
   });
 
+  it("serves the link set by hand on the site it fixes, not the dead one", async () => {
+    const manga = await seedManga("secta", "Secta", [
+      {
+        label: "Cap. 36",
+        number: 36,
+        domain: "lector.example",
+        readAt: "2026-11-01T10:00:00.000Z",
+      },
+      {
+        label: "Cap. 190",
+        number: 190,
+        domain: "olympus.example",
+        readAt: "2026-12-06T10:00:00.000Z",
+      },
+    ]);
+    const fixed = "https://olympus.example/secta-20261213/190";
+    await putManga(manga.id, { resumeUrl: fixed });
+
+    const { sources } = await historyOf(manga.id);
+    expect(sources.map((source) => [source.domain, source.url])).toEqual([
+      ["olympus.example", fixed],
+      ["lector.example", "https://lector.example/secta"],
+    ]);
+
+    // A link on another site leaves this one's row as it was read.
+    await putManga(manga.id, { resumeUrl: "https://other.example/secta/190" });
+    expect((await historyOf(manga.id)).sources[0]?.url).toBe(
+      "https://olympus.example/secta",
+    );
+  });
+
   it("lets the next chapter read take over from the link set by hand", async () => {
     const manga = await seedManga("secta", "Secta", [
       {

@@ -17,7 +17,7 @@ import { calendarDayIn, daysEndingOn } from "../../lib/calendar-day";
 import { chapterKey } from "../../lib/normalize";
 import { type MangaStatus, NOT_READING, statusFromDb } from "../../lib/schemas";
 import { searchKeyOf } from "../../lib/search-key";
-import { movedUrl } from "../../lib/site-moves";
+import { hostOf, movedUrl, siteHost } from "../../lib/site-moves";
 import { publishLibraryChanged } from "../events/events.bus";
 
 export interface LibraryFilters {
@@ -609,15 +609,40 @@ export async function getMangaHistory(id: string): Promise<{
   if (manga === undefined) {
     return null;
   }
-  const resume = resumeUrlOf(manga, events[0] ?? null);
+  const storedResume = resumeUrlOf(manga, events[0] ?? null);
+  const resume =
+    storedResume === null
+      ? null
+      : { ...storedResume, url: movedUrl(storedResume.url, moves) };
   return {
     manga,
     aliases: withFlag.filter((row) => row.id !== group.canonicalId),
     events: dedupeChapters(events),
-    resume:
-      resume === null ? null : { ...resume, url: movedUrl(resume.url, moves) },
-    sources: latestPerDomain(events),
+    resume,
+    sources: withFixedLink(latestPerDomain(events), resume),
   };
+}
+
+/**
+ * The latest site's row with the link set by hand, when that link is on the
+ * same site: it is the one that replaced the dead link read there, and the row
+ * kept offering the dead one. A link on another site leaves every row as read.
+ */
+function withFixedLink(
+  sources: SeriesSource[],
+  resume: ResumeLink | null,
+): SeriesSource[] {
+  const [latest, ...rest] = sources;
+  const host = resume?.setByHand ? hostOf(resume.url) : null;
+  if (
+    latest === undefined ||
+    resume === null ||
+    host === null ||
+    (host !== hostOf(latest.url) && host !== siteHost(latest.domain))
+  ) {
+    return sources;
+  }
+  return [{ ...latest, url: resume.url }, ...rest];
 }
 
 /** Input must be sorted most-recent-first; so is the output. */
